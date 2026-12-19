@@ -812,7 +812,8 @@ fn engine_test() -> Result<(), TrainError> {
 /// reset that leaves it out of the reset mask) finds.
 fn ecc_active(bytes: u32) -> bool {
     let sdmc = pac::SDMC;
-    sdmc.CONFIG().read().ECC_EN() && sdmc.ECC_RANGE().read().0 == train::ecc_range(bytes)
+    sdmc.CONFIG().read().ECC_EN()
+        && sdmc.ECC_RANGE().read().MAX() == regs::SDMC_ECC_RANGE(train::ecc_range(bytes)).MAX()
 }
 
 /// Enable ECC over `[DRAM_BASE, DRAM_BASE + bytes)`, initialise its codes

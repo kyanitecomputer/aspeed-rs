@@ -10,8 +10,10 @@
 //! setup, PHY training (for DDR4 a PHY-side and a DRAM-side Vref sweep, each
 //! qualified by the controller's CBR test engine), the read margin check,
 //! the size probe, cache enable, a final engine test and optional ECC
-//! initialisation. The PHY register window at `0x1E6E_0200` has no
-//! published layout; its values are fixed settings.
+//! initialisation, which a boot that finds ECC running over the range
+//! already (after a watchdog reset) skips to keep the DRAM contents. The PHY
+//! register window at `0x1E6E_0200` has no published layout; its values are
+//! fixed settings.
 
 pub mod train;
 
@@ -387,7 +389,13 @@ pub fn init(cfg: &DramConfig, mut on_retry: impl FnMut(TrainError)) -> Result<Dr
     let capacity = Capacity::from_bits(pac::SDMC.CONFIG().read().DRAM_SIZE().to_bits());
     let usable_bytes = match cfg.ecc_bytes {
         Some(bytes) if train::ecc_fits(bytes, capacity.bytes() - vga) => {
-            enable_ecc(bytes);
+            // The ECC initialisation writes every word of the range. After a
+            // watchdog reset the controller still runs ECC over the same
+            // range, and the DRAM holds what the firmware before the reset
+            // left in it, valid codes included: keep it.
+            if training.is_some() || !ecc_active(bytes) {
+                enable_ecc(bytes);
+            }
             bytes
         }
         Some(_) => return Err(Error::EccRange),
@@ -797,6 +805,15 @@ fn engine_test() -> Result<(), TrainError> {
     let pass = engine(0xC1, 0x2_0000);
     sdmc.TEST_CTRL().write_value(regs::SDMC_TEST_CTRL(0));
     pass.then_some(()).ok_or(TrainError::Test)
+}
+
+/// Whether the controller already runs ECC over `[DRAM_BASE, DRAM_BASE +
+/// bytes)`, which only a boot that kept the controller running (a watchdog
+/// reset that leaves it out of the reset mask) finds.
+fn ecc_active(bytes: u32) -> bool {
+    let sdmc = pac::SDMC;
+    sdmc.CONFIG().read().ECC_EN()
+        && sdmc.ECC_RANGE().read().MAX() == regs::SDMC_ECC_RANGE(train::ecc_range(bytes)).MAX()
 }
 
 /// Enable ECC over `[DRAM_BASE, DRAM_BASE + bytes)`, initialise its codes

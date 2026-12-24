@@ -42,17 +42,17 @@ Part of the [Kyanite](https://github.com/kyanitecomputer) stack.
 
 ## Build and check
 
-All automation uses [Dagger](https://dagger.io). `aspeed-data` must be a sibling directory.
+All automation uses [Dagger](https://dagger.io). `aspeed-data` comes from GitHub at the commit pinned in `.dagger/main.go`; pass `--aspeed-data ../aspeed-data` to build against a local checkout.
 
 ```sh
 # Check all chip targets compile
-dagger call check --aspeed-data ../aspeed-data
+dagger call check
 
 # Run host-side unit tests
-dagger call test --aspeed-data ../aspeed-data
+dagger call test
 
 # Full CI pipeline
-dagger call ci --aspeed-data ../aspeed-data
+dagger call ci
 ```
 
 ## Using in firmware

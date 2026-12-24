@@ -2,9 +2,12 @@
 //
 // Usage (from the aspeed-rs repo root):
 //
-//	dagger call check --aspeed-data ../aspeed-data    # compile all chip targets
-//	dagger call test                                  # host-side unit tests
-//	dagger call ci --aspeed-data ../aspeed-data       # full pipeline
+//	dagger call check    # compile all chip targets
+//	dagger call test     # host-side unit tests
+//	dagger call ci       # full pipeline
+//
+// aspeed-data comes from GitHub at a pinned commit. For local changes to it, pass
+// --aspeed-data ../aspeed-data.
 package main
 
 import (
@@ -15,7 +18,13 @@ import (
 	"dagger/aspeed-rs/internal/dagger"
 )
 
-const rustChannel = "nightly-2026-04-01"
+const (
+	rustChannel = "nightly-2026-04-01"
+
+	// aspeedDataCommit is the aspeed-data that the crates are built against
+	// unless --aspeed-data names another one.
+	aspeedDataCommit = "f881d5e09efa02a9f39a667e878cc9415dbbd7e1" // main
+)
 
 // chipTargets lists every (feature, triple) that embassy-aspeed must compile for.
 var chipTargets = []struct{ feature, triple string }{
@@ -25,6 +34,15 @@ var chipTargets = []struct{ feature, triple string }{
 }
 
 type AspeedRs struct{}
+
+// sibling returns dir, or if it is not given the repository of that name at the
+// pinned commit.
+func sibling(dir *dagger.Directory, repo, commit string) *dagger.Directory {
+	if dir != nil {
+		return dir
+	}
+	return dag.Git("https://github.com/kyanitecomputer/" + repo).Commit(commit).Tree()
+}
 
 // rustContainer returns a Rust nightly container with all three embedded targets
 // and the aspeed-data sibling mounted at the path the Cargo.toml expects.
@@ -46,7 +64,7 @@ func (m *AspeedRs) rustContainer(src *dagger.Directory, aspeedData *dagger.Direc
 		}).
 		WithExec([]string{"rustup", "default", rustChannel}).
 		// aspeed-pac is referenced via path = "../../aspeed-data/aspeed-pac"
-		WithDirectory("/build/aspeed-data", aspeedData).
+		WithDirectory("/build/aspeed-data", sibling(aspeedData, "aspeed-data", aspeedDataCommit)).
 		WithDirectory("/build/aspeed-rs", src).
 		WithWorkdir("/build/aspeed-rs").
 		WithExec([]string{"cargo", "fetch"})
@@ -64,18 +82,18 @@ func (m *AspeedRs) hostContainer(src *dagger.Directory, aspeedData *dagger.Direc
 			"--no-self-update",
 		}).
 		WithExec([]string{"rustup", "default", rustChannel}).
-		WithDirectory("/build/aspeed-data", aspeedData).
+		WithDirectory("/build/aspeed-data", sibling(aspeedData, "aspeed-data", aspeedDataCommit)).
 		WithDirectory("/build/aspeed-rs", src).
 		WithWorkdir("/build/aspeed-rs").
 		WithExec([]string{"cargo", "fetch"})
 }
 
 // Check compiles embassy-aspeed for all three chip targets.
-// Pass the aspeed-data sibling dir: --aspeed-data ../aspeed-data
 func (m *AspeedRs) Check(
 	ctx context.Context,
 	// +defaultPath="."
 	src *dagger.Directory,
+	// +optional
 	aspeedData *dagger.Directory,
 ) error {
 	ctr := m.rustContainer(src, aspeedData)
@@ -95,11 +113,11 @@ func (m *AspeedRs) Check(
 }
 
 // Clippy runs Clippy on the ast2600-ssp target.
-// Pass the aspeed-data sibling dir: --aspeed-data ../aspeed-data
 func (m *AspeedRs) Clippy(
 	ctx context.Context,
 	// +defaultPath="."
 	src *dagger.Directory,
+	// +optional
 	aspeedData *dagger.Directory,
 ) error {
 	_, err := m.rustContainer(src, aspeedData).
@@ -114,11 +132,11 @@ func (m *AspeedRs) Clippy(
 }
 
 // Test runs host-side unit tests (no chip feature, compiles for x86_64).
-// Pass the aspeed-data sibling dir: --aspeed-data ../aspeed-data
 func (m *AspeedRs) Test(
 	ctx context.Context,
 	// +defaultPath="."
 	src *dagger.Directory,
+	// +optional
 	aspeedData *dagger.Directory,
 ) error {
 	_, err := m.hostContainer(src, aspeedData).
@@ -133,11 +151,11 @@ func (m *AspeedRs) Test(
 
 // FmtCheck verifies the formatting of the crates of this workspace. Not with
 // --all, which takes the generated crate in aspeed-data in.
-// Pass the aspeed-data sibling dir: --aspeed-data ../aspeed-data
 func (m *AspeedRs) FmtCheck(
 	ctx context.Context,
 	// +defaultPath="."
 	src *dagger.Directory,
+	// +optional
 	aspeedData *dagger.Directory,
 ) error {
 	_, err := m.hostContainer(src, aspeedData).
@@ -147,11 +165,11 @@ func (m *AspeedRs) FmtCheck(
 }
 
 // Ci runs the full pipeline: Check + Test + FmtCheck.
-// Pass the aspeed-data sibling dir: --aspeed-data ../aspeed-data
 func (m *AspeedRs) Ci(
 	ctx context.Context,
 	// +defaultPath="."
 	src *dagger.Directory,
+	// +optional
 	aspeedData *dagger.Directory,
 ) (string, error) {
 	steps := []string{}

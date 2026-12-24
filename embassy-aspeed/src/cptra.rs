@@ -239,17 +239,27 @@ pub struct BootStatus(pub u32);
 pub struct FlowStatus(pub u32);
 
 impl FlowStatus {
-    pub fn rdy_for_fuses(&self) -> bool { self.0 & FLOW_STS_RDY_FOR_FUSES != 0 }
-    pub fn rdy_for_rt(&self) -> bool    { self.0 & FLOW_STS_RDY_FOR_RT != 0 }
-    pub fn rdy_for_fw(&self) -> bool    { self.0 & FLOW_STS_RDY_FOR_FW != 0 }
+    pub fn rdy_for_fuses(&self) -> bool {
+        self.0 & FLOW_STS_RDY_FOR_FUSES != 0
+    }
+    pub fn rdy_for_rt(&self) -> bool {
+        self.0 & FLOW_STS_RDY_FOR_RT != 0
+    }
+    pub fn rdy_for_fw(&self) -> bool {
+        self.0 & FLOW_STS_RDY_FOR_FW != 0
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct ResetReason(pub u32);
 
 impl ResetReason {
-    pub fn fw_update_reset(&self) -> bool { self.0 & (1 << 0) != 0 }
-    pub fn warm_reset(&self) -> bool      { self.0 & (1 << 1) != 0 }
+    pub fn fw_update_reset(&self) -> bool {
+        self.0 & (1 << 0) != 0
+    }
+    pub fn warm_reset(&self) -> bool {
+        self.0 & (1 << 1) != 0
+    }
 }
 
 // ── Response types ────────────────────────────────────────────────────────────
@@ -358,11 +368,9 @@ impl Caliptra {
 
     /// Poll `FLOW_STS.RDY_FOR_FW` until set or `timeout_loops` exhausted.
     pub fn wait_rdy_for_fw(timeout_loops: u32) -> Result<(), CptraError> {
-        aspeed_mmio::poll_until(
-            || Self::flow_status(),
-            |s| s.rdy_for_fw(),
-            timeout_loops,
-        ).map(|_| ()).map_err(|_| CptraError::Timeout)
+        aspeed_mmio::poll_until(|| Self::flow_status(), |s| s.rdy_for_fw(), timeout_loops)
+            .map(|_| ())
+            .map_err(|_| CptraError::Timeout)
     }
 
     pub fn is_rdy_for_rt() -> bool {
@@ -484,9 +492,15 @@ impl Caliptra {
     pub fn mbox_dump() -> [u32; 9] {
         let mb = mbox();
         [
-            mb.read32(0x00), mb.read32(0x04), mb.read32(0x08),
-            mb.read32(0x0C), mb.read32(0x10), mb.read32(0x14),
-            mb.read32(0x18), mb.read32(0x1C), mb.read32(0x20),
+            mb.read32(0x00),
+            mb.read32(0x04),
+            mb.read32(0x08),
+            mb.read32(0x0C),
+            mb.read32(0x10),
+            mb.read32(0x14),
+            mb.read32(0x18),
+            mb.read32(0x1C),
+            mb.read32(0x20),
         ]
     }
 
@@ -524,7 +538,10 @@ impl Caliptra {
             MBOX_POLL_LOOPS,
         ) {
             Ok(s) => s,
-            Err(_) => { Self::mbox_unlock(); return Err(CptraError::Timeout); }
+            Err(_) => {
+                Self::mbox_unlock();
+                return Err(CptraError::Timeout);
+            }
         };
 
         let words_read = Self::drain_output(mb_sts, out_buf)?;
@@ -564,7 +581,10 @@ impl Caliptra {
             MBOX_POLL_LOOPS,
         ) {
             Ok(s) => s,
-            Err(_) => { Self::mbox_unlock(); return Err(CptraError::Timeout); }
+            Err(_) => {
+                Self::mbox_unlock();
+                return Err(CptraError::Timeout);
+            }
         };
 
         let bytes_read = Self::drain_output_bytes(mb_sts, out_buf)?;
@@ -613,9 +633,14 @@ impl Caliptra {
             |s| *s != MboxStatus::CmdBusy,
             embassy_time::Duration::from_micros(10),
             embassy_time::Duration::from_secs(5),
-        ).await {
+        )
+        .await
+        {
             Ok(s) => s,
-            Err(_) => { Self::mbox_unlock(); return Err(CptraError::Timeout); }
+            Err(_) => {
+                Self::mbox_unlock();
+                return Err(CptraError::Timeout);
+            }
         };
 
         let words_read = Self::drain_output(mb_sts, out_buf)?;
@@ -654,9 +679,14 @@ impl Caliptra {
             |s| *s != MboxStatus::CmdBusy,
             embassy_time::Duration::from_micros(10),
             embassy_time::Duration::from_secs(5),
-        ).await {
+        )
+        .await
+        {
             Ok(s) => s,
-            Err(_) => { Self::mbox_unlock(); return Err(CptraError::Timeout); }
+            Err(_) => {
+                Self::mbox_unlock();
+                return Err(CptraError::Timeout);
+            }
         };
 
         let bytes_read = Self::drain_output_bytes(mb_sts, out_buf)?;
@@ -939,7 +969,8 @@ impl Caliptra {
             cmd::GET_IDEV_CERT,
             &[&tbs_len, signature_r, signature_s, tbs],
             &mut response,
-        ).await?;
+        )
+        .await?;
         if len < 12 {
             return Err(CptraError::InvalidLength);
         }
@@ -958,11 +989,8 @@ impl Caliptra {
         }
         let mut out = [0u32; 2];
         let cert_len = (cert.len() as u32).to_le_bytes();
-        Self::transaction_parts_async(
-            cmd::POPULATE_IDEV_CERT,
-            &[&cert_len, cert],
-            &mut out,
-        ).await?;
+        Self::transaction_parts_async(cmd::POPULATE_IDEV_CERT, &[&cert_len, cert], &mut out)
+            .await?;
         Ok(())
     }
 }

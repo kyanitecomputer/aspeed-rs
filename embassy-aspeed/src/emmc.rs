@@ -225,8 +225,16 @@ impl Emmc {
         }
         self.cmd(2, 0, CMD_RESP_136 | CMD_CRC)?;
         let rca = self.cmd(3, 0x0001_0000, CMD_RESP_48 | CMD_CRC | CMD_INDEX)?;
-        self.rca = if rca >> 16 != 0 { (rca >> 16) as u16 } else { 1 };
-        self.cmd(7, (self.rca as u32) << 16, CMD_RESP_48_BUSY | CMD_CRC | CMD_INDEX)?;
+        self.rca = if rca >> 16 != 0 {
+            (rca >> 16) as u16
+        } else {
+            1
+        };
+        self.cmd(
+            7,
+            (self.rca as u32) << 16,
+            CMD_RESP_48_BUSY | CMD_CRC | CMD_INDEX,
+        )?;
         self.cmd(16, MMC_BLOCK_LEN as u32, CMD_RESP_48 | CMD_CRC | CMD_INDEX)?;
         Ok(())
     }
@@ -239,7 +247,10 @@ impl Emmc {
         regs.write16(SDHCI_TRANSFER_MODE, XFER_BLOCK_COUNT_EN | XFER_READ);
         regs.write32(SDHCI_ARGUMENT, lba);
         regs.write32(SDHCI_INT_STATUS, 0xffff_ffff);
-        regs.write16(SDHCI_COMMAND, ((17u16) << 8) | CMD_RESP_48 | CMD_CRC | CMD_INDEX | CMD_DATA);
+        regs.write16(
+            SDHCI_COMMAND,
+            ((17u16) << 8) | CMD_RESP_48 | CMD_CRC | CMD_INDEX | CMD_DATA,
+        );
         self.wait_int(INT_CMD_COMPLETE)?;
         self.wait_int(INT_BUF_READ_READY)?;
         let regs = emmc();
@@ -266,7 +277,9 @@ impl Emmc {
             || emmc().read32(SDHCI_PRESENT_STATE),
             |v| v & mask == 0,
             POLL_LOOPS,
-        ).map(|_| ()).map_err(|_| Error::Timeout)
+        )
+        .map(|_| ())
+        .map_err(|_| Error::Timeout)
     }
 
     fn wait_int(&self, mask: u32) -> Result<(), Error> {
@@ -288,11 +301,9 @@ impl Emmc {
     }
 
     fn wait8_clear(&self, off: usize, mask: u8) -> Result<(), Error> {
-        aspeed_mmio::poll_until(
-            || emmc().read8(off),
-            |v| v & mask == 0,
-            POLL_LOOPS,
-        ).map(|_| ()).map_err(|_| Error::Timeout)
+        aspeed_mmio::poll_until(|| emmc().read8(off), |v| v & mask == 0, POLL_LOOPS)
+            .map(|_| ())
+            .map_err(|_| Error::Timeout)
     }
 
     // ── Async internals ───────────────────────────────────────────────────
@@ -323,26 +334,38 @@ impl Emmc {
             return Err(Error::Timeout);
         }
         self.cmd_async(2, 0, CMD_RESP_136 | CMD_CRC).await?;
-        let rca = self.cmd_async(3, 0x0001_0000, CMD_RESP_48 | CMD_CRC | CMD_INDEX).await?;
-        self.rca = if rca >> 16 != 0 { (rca >> 16) as u16 } else { 1 };
-        self.cmd_async(7, (self.rca as u32) << 16, CMD_RESP_48_BUSY | CMD_CRC | CMD_INDEX).await?;
-        self.cmd_async(16, MMC_BLOCK_LEN as u32, CMD_RESP_48 | CMD_CRC | CMD_INDEX).await?;
+        let rca = self
+            .cmd_async(3, 0x0001_0000, CMD_RESP_48 | CMD_CRC | CMD_INDEX)
+            .await?;
+        self.rca = if rca >> 16 != 0 {
+            (rca >> 16) as u16
+        } else {
+            1
+        };
+        self.cmd_async(
+            7,
+            (self.rca as u32) << 16,
+            CMD_RESP_48_BUSY | CMD_CRC | CMD_INDEX,
+        )
+        .await?;
+        self.cmd_async(16, MMC_BLOCK_LEN as u32, CMD_RESP_48 | CMD_CRC | CMD_INDEX)
+            .await?;
         Ok(())
     }
 
-    async fn read_block_async(
-        &self,
-        lba: u32,
-        out: &mut [u8; MMC_BLOCK_LEN],
-    ) -> Result<(), Error> {
-        self.wait_present_clear_async(PRESENT_CMD_INHIBIT | PRESENT_DAT_INHIBIT).await?;
+    async fn read_block_async(&self, lba: u32, out: &mut [u8; MMC_BLOCK_LEN]) -> Result<(), Error> {
+        self.wait_present_clear_async(PRESENT_CMD_INHIBIT | PRESENT_DAT_INHIBIT)
+            .await?;
         let mut regs = emmc();
         regs.write16(SDHCI_BLOCK_SIZE, MMC_BLOCK_LEN as u16);
         regs.write16(SDHCI_BLOCK_COUNT, 1);
         regs.write16(SDHCI_TRANSFER_MODE, XFER_BLOCK_COUNT_EN | XFER_READ);
         regs.write32(SDHCI_ARGUMENT, lba);
         regs.write32(SDHCI_INT_STATUS, 0xffff_ffff);
-        regs.write16(SDHCI_COMMAND, ((17u16) << 8) | CMD_RESP_48 | CMD_CRC | CMD_INDEX | CMD_DATA);
+        regs.write16(
+            SDHCI_COMMAND,
+            ((17u16) << 8) | CMD_RESP_48 | CMD_CRC | CMD_INDEX | CMD_DATA,
+        );
         self.wait_int_async(INT_CMD_COMPLETE).await?;
         self.wait_int_async(INT_BUF_READ_READY).await?;
         let regs = emmc();
@@ -370,7 +393,10 @@ impl Emmc {
             |v| v & mask == 0,
             embassy_time::Duration::from_micros(50),
             embassy_time::Duration::from_millis(500),
-        ).await.map(|_| ()).map_err(|_| Error::Timeout)
+        )
+        .await
+        .map(|_| ())
+        .map_err(|_| Error::Timeout)
     }
 
     async fn wait_int_async(&self, mask: u32) -> Result<(), Error> {
@@ -402,6 +428,9 @@ impl Emmc {
             |v| v & mask == 0,
             embassy_time::Duration::from_micros(50),
             embassy_time::Duration::from_millis(100),
-        ).await.map(|_| ()).map_err(|_| Error::Timeout)
+        )
+        .await
+        .map(|_| ())
+        .map_err(|_| Error::Timeout)
     }
 }

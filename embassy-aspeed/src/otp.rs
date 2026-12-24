@@ -135,7 +135,9 @@ impl Otp {
         for (i, pair) in data.chunks_exact(2).enumerate() {
             regs[i].write_value(pair[0] as u32 | ((pair[1] as u32) << 16));
         }
-        pac::OTP.CMD().write_value(otp_ast2700_v1::CMD(CMD_PROG_MULTI));
+        pac::OTP
+            .CMD()
+            .write_value(otp_ast2700_v1::CMD(CMD_PROG_MULTI));
         self.wait_complete()
     }
 
@@ -200,17 +202,19 @@ impl Otp {
         for (i, pair) in data.chunks_exact(2).enumerate() {
             regs[i].write_value(pair[0] as u32 | ((pair[1] as u32) << 16));
         }
-        pac::OTP.CMD().write_value(otp_ast2700_v1::CMD(CMD_PROG_MULTI));
+        pac::OTP
+            .CMD()
+            .write_value(otp_ast2700_v1::CMD(CMD_PROG_MULTI));
         self.wait_complete_async().await
     }
 
     // ── Internals ─────────────────────────────────────────────────────────
 
     fn read_ecc_strap(&self) -> Result<bool, Error> {
+        pac::OTP.ECC_EN().write_value(otp_ast2700_v1::ECC_EN(0));
         pac::OTP
-            .ECC_EN()
-            .write_value(otp_ast2700_v1::ECC_EN(0));
-        pac::OTP.ADDR().write_value(otp_ast2700_v1::ADDR(OTPSTRAP14_ADDR));
+            .ADDR()
+            .write_value(otp_ast2700_v1::ADDR(OTPSTRAP14_ADDR));
         pac::OTP.CMD().write_value(otp_ast2700_v1::CMD(CMD_READ));
         self.wait_complete()?;
         Ok(pac::OTP.RDATA().read().WORD() & 1 != 0)

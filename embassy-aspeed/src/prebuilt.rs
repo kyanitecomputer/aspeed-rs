@@ -192,12 +192,14 @@ impl PrebuiltTable {
             Source::Asth { entries, count, .. } => {
                 entries[..*count].iter().find(|e| e.kind == kind).copied()
             }
-            Source::Flsh(manifest) => manifest
-                .find(Self::flsh_id_for(kind))
-                .map(|img| PrebuiltEntry {
-                    kind,
-                    size: img.size,
-                }),
+            Source::Flsh(manifest) => {
+                manifest
+                    .find(Self::flsh_id_for(kind))
+                    .map(|img| PrebuiltEntry {
+                        kind,
+                        size: img.size,
+                    })
+            }
         }
     }
 

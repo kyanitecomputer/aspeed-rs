@@ -61,17 +61,17 @@ pub mod ca35;
 pub mod clock;
 #[cfg(feature = "ast2700-bootmcu")]
 pub mod cptra;
-#[cfg(all(feature = "ast2700-bootmcu", feature = "log-uart"))]
-pub mod log_uart;
 #[cfg(feature = "ast2700-bootmcu")]
 pub mod display;
 #[cfg(feature = "ast2700-bootmcu")]
 pub mod emmc;
+#[cfg(all(feature = "ast2700-bootmcu", feature = "log-uart"))]
+pub mod log_uart;
 // FLSH container parser is pure logic (no MMIO): ungated so host unit tests can
 // exercise it without a chip feature.
-pub mod flsh;
 #[cfg(feature = "ast2700-bootmcu")]
 pub mod extrst;
+pub mod flsh;
 #[cfg(feature = "ast2700-bootmcu")]
 pub mod ipc1;
 #[cfg(feature = "ast2700-bootmcu")]

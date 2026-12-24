@@ -16268,8 +16268,14 @@ fn qos_init() {
 }
 
 fn set_dramc_init_done_flag() {
-    wr_raw(SCU0_VGA0_SCRATCH, rd_raw(SCU0_VGA0_SCRATCH) | DRAMC_INIT_DONE);
-    wr_raw(SCU0_VGA1_SCRATCH, rd_raw(SCU0_VGA1_SCRATCH) | DRAMC_INIT_DONE);
+    wr_raw(
+        SCU0_VGA0_SCRATCH,
+        rd_raw(SCU0_VGA0_SCRATCH) | DRAMC_INIT_DONE,
+    );
+    wr_raw(
+        SCU0_VGA1_SCRATCH,
+        rd_raw(SCU0_VGA1_SCRATCH) | DRAMC_INIT_DONE,
+    );
 }
 
 /// Detect physical DRAM size via MAP1 aliasing sweep.
@@ -16295,7 +16301,10 @@ fn size_detect(is_ddr4: bool) {
     while sz < SDRAM_SIZE_COUNT {
         let (map1, _, _) = DRAM_SIZE_TABLE[sz];
         let ctrl = rd_raw(SCU1_MCU0_CTRL);
-        wr_raw(SCU1_MCU0_CTRL, (ctrl & !SCU1_MCU0_MAP1_MASK) | (map1 << SCU1_MCU0_MAP1_SHIFT));
+        wr_raw(
+            SCU1_MCU0_CTRL,
+            (ctrl & !SCU1_MCU0_MAP1_MASK) | (map1 << SCU1_MCU0_MAP1_SHIFT),
+        );
         let _ = rd_raw(SCU1_MCU0_CTRL); // read-back fence
         wr_raw(DRAM_TEST_ADDR, pattern);
         // Delay to prevent store-buffer RAW hazard (≥10µs).
@@ -16376,7 +16385,11 @@ fn phy_read_msg_half(addr_half: u32) -> u32 {
     let word_addr = (addr_half >> 1) << 1;
     let byte_addr = PHY_BASE + 2 * word_addr as usize;
     let word = rd_raw(byte_addr);
-    if addr_half & 1 == 0 { word & 0xffff } else { word >> 16 }
+    if addr_half & 1 == 0 {
+        word & 0xffff
+    } else {
+        word >> 16
+    }
 }
 
 fn run_training_pass(

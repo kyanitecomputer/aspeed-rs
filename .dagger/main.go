@@ -131,7 +131,8 @@ func (m *AspeedRs) Test(
 	return err
 }
 
-// FmtCheck verifies Rust formatting.
+// FmtCheck verifies the formatting of the crates of this workspace. Not with
+// --all, which takes the generated crate in aspeed-data in.
 // Pass the aspeed-data sibling dir: --aspeed-data ../aspeed-data
 func (m *AspeedRs) FmtCheck(
 	ctx context.Context,
@@ -140,7 +141,7 @@ func (m *AspeedRs) FmtCheck(
 	aspeedData *dagger.Directory,
 ) error {
 	_, err := m.hostContainer(src, aspeedData).
-		WithExec([]string{"cargo", "fmt", "--all", "--", "--check"}).
+		WithExec([]string{"cargo", "fmt", "--", "--check"}).
 		Sync(ctx)
 	return err
 }

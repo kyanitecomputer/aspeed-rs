@@ -1,0 +1,34 @@
+name: CI
+
+# Compiles embassy-aspeed for every chip, runs the host tests and checks the
+# formatting.
+# The Dagger module fetches the sibling repositories from public GitHub at the
+# commits it pins, so this needs no secrets.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # A required check on main: keep the job name, and no path filter, or PRs wait
+  # for it forever.
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build + test (dagger call ci)
+        uses: dagger/dagger-for-github@27b130bf0f79a7f6fbbbe0fbca6760dc9bb40a77 # v8.4.1
+        with:
+          version: "1.0.0"
+          verb: call
+          args: ci

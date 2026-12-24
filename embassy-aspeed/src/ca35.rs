@@ -30,8 +30,8 @@
 //!
 //! `board_prepare_for_boot()`.  Values re-expressed as Rust — no C code copied.
 
-use aspeed_mmio::MmioBlock;
 use crate::pac;
+use aspeed_mmio::MmioBlock;
 
 // ── SCU0 register offsets ──────────────────────────────────────────────────────
 
@@ -165,9 +165,15 @@ pub fn enable_dram_access(dram_size_bytes: u64) {
 
     mc.write32(r + 0x00, 0x30);
     mc.write32(r + 0x10, 0xFFFF_FFFF);
-    mc.write32(r + 0x14, 0xFFFF_FFFF & !DRAMC_MPU_MASTER_SLIM & !DRAMC_MPU_MASTER_GFX);
+    mc.write32(
+        r + 0x14,
+        0xFFFF_FFFF & !DRAMC_MPU_MASTER_SLIM & !DRAMC_MPU_MASTER_GFX,
+    );
     mc.write32(r + 0x18, 0xFFFF_FFFF);
-    mc.write32(r + 0x1C, 0xFFFF_FFFF & !DRAMC_MPU_MASTER_SLIM & !DRAMC_MPU_MASTER_GFX);
+    mc.write32(
+        r + 0x1C,
+        0xFFFF_FFFF & !DRAMC_MPU_MASTER_SLIM & !DRAMC_MPU_MASTER_GFX,
+    );
     mc.write32(r + 0x20, 0);
     mc.write32(r + 0x24, 0);
     mc.write32(r + 0x28, 0);
@@ -238,18 +244,72 @@ pub fn enable_vendor_mpu_regions() {
 
     let mut mc = dramc();
 
-    mpu_init_region(&mut mc, 0, 0x0300_0000, 0x0310_7FFF, 0xF0,
-        0xFFFF_FFFF, 0xFFF7_FFFF, 0xFFFF_FFFF, 0xFFF7_FFFF);
-    mpu_init_region(&mut mc, 1, 0x02C0_0000, 0x02CF_FFFF, 0x30,
-        0xFFFF_FFFF, 0xFFF7_BFFF, 0xFFFF_FFFF, 0xFFF7_9FFF);
-    mpu_init_region(&mut mc, 2, 0x02E0_0000, 0x02FF_FFFF, 0x30,
-        0xFFFF_FFFF, 0xFFF7_FFDF, 0xFFEF_FFFF, 0xFFF7_FFDF);
-    mpu_init_region(&mut mc, 3, 0x0310_8000, 0x0314_7FFF, 0xF0,
-        0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_BFFF);
-    mpu_init_region(&mut mc, 4, 0x0314_8000, 0x0318_7FFF, 0x00,
-        0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_BFFF);
-    mpu_init_region(&mut mc, 5, 0x031B_B000, 0x031B_CFFF, 0x30,
-        0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_FFEF, 0xFFFF_FFBF);
+    mpu_init_region(
+        &mut mc,
+        0,
+        0x0300_0000,
+        0x0310_7FFF,
+        0xF0,
+        0xFFFF_FFFF,
+        0xFFF7_FFFF,
+        0xFFFF_FFFF,
+        0xFFF7_FFFF,
+    );
+    mpu_init_region(
+        &mut mc,
+        1,
+        0x02C0_0000,
+        0x02CF_FFFF,
+        0x30,
+        0xFFFF_FFFF,
+        0xFFF7_BFFF,
+        0xFFFF_FFFF,
+        0xFFF7_9FFF,
+    );
+    mpu_init_region(
+        &mut mc,
+        2,
+        0x02E0_0000,
+        0x02FF_FFFF,
+        0x30,
+        0xFFFF_FFFF,
+        0xFFF7_FFDF,
+        0xFFEF_FFFF,
+        0xFFF7_FFDF,
+    );
+    mpu_init_region(
+        &mut mc,
+        3,
+        0x0310_8000,
+        0x0314_7FFF,
+        0xF0,
+        0xFFFF_FFFF,
+        0xFFFF_FFFF,
+        0xFFFF_FFFF,
+        0xFFFF_BFFF,
+    );
+    mpu_init_region(
+        &mut mc,
+        4,
+        0x0314_8000,
+        0x0318_7FFF,
+        0x00,
+        0xFFFF_FFFF,
+        0xFFFF_FFFF,
+        0xFFFF_FFFF,
+        0xFFFF_BFFF,
+    );
+    mpu_init_region(
+        &mut mc,
+        5,
+        0x031B_B000,
+        0x031B_CFFF,
+        0x30,
+        0xFFFF_FFFF,
+        0xFFFF_FFFF,
+        0xFFFF_FFEF,
+        0xFFFF_FFBF,
+    );
 
     log::info!("CA35 MPU region setup complete");
 }
@@ -321,8 +381,10 @@ pub fn init_ufs_axi_path() {
     for _ in 0..1_000_000 {
         core::hint::spin_loop();
     }
-    ufs.HCLKDIV().write_value(pac::ufs_ast2700_v1::HCLKDIV(0x05FF_F00));
-    ufs.AHIT().write_value(pac::ufs_ast2700_v1::AHIT(0x000D_0707));
+    ufs.HCLKDIV()
+        .write_value(pac::ufs_ast2700_v1::HCLKDIV(0x05FF_F00));
+    ufs.AHIT()
+        .write_value(pac::ufs_ast2700_v1::AHIT(0x000D_0707));
     ufs.HCE().write_value(pac::ufs_ast2700_v1::HCE(0));
     for _ in 0..1_000_000 {
         core::hint::spin_loop();

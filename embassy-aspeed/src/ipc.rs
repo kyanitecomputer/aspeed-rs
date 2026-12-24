@@ -29,8 +29,8 @@ use core::task::{Context, Poll};
 use core::cell::Cell;
 use critical_section::Mutex;
 
-use embassy_sync::waitqueue::AtomicWaker;
 use aspeed_mmio::MmioBlock;
+use embassy_sync::waitqueue::AtomicWaker;
 
 // ── IPC register layout ───────────────────────────────────────────────────────
 
@@ -50,11 +50,21 @@ pub const NUM_CHANNELS: usize = 15;
 
 static CHANNEL_WAKERS: [AtomicWaker; NUM_CHANNELS] = {
     [
-        AtomicWaker::new(), AtomicWaker::new(), AtomicWaker::new(),
-        AtomicWaker::new(), AtomicWaker::new(), AtomicWaker::new(),
-        AtomicWaker::new(), AtomicWaker::new(), AtomicWaker::new(),
-        AtomicWaker::new(), AtomicWaker::new(), AtomicWaker::new(),
-        AtomicWaker::new(), AtomicWaker::new(), AtomicWaker::new(),
+        AtomicWaker::new(),
+        AtomicWaker::new(),
+        AtomicWaker::new(),
+        AtomicWaker::new(),
+        AtomicWaker::new(),
+        AtomicWaker::new(),
+        AtomicWaker::new(),
+        AtomicWaker::new(),
+        AtomicWaker::new(),
+        AtomicWaker::new(),
+        AtomicWaker::new(),
+        AtomicWaker::new(),
+        AtomicWaker::new(),
+        AtomicWaker::new(),
+        AtomicWaker::new(),
     ]
 };
 
@@ -129,7 +139,11 @@ pub fn send_wait(channel: Channel) {
 ///
 /// Yields to the Embassy executor between polls instead of busy-waiting,
 /// allowing other tasks to run while waiting for CA7 acknowledgement.
-#[cfg(any(feature = "ast2700-bootmcu", feature = "ast2600-ssp", feature = "ast1060"))]
+#[cfg(any(
+    feature = "ast2700-bootmcu",
+    feature = "ast2600-ssp",
+    feature = "ast1060"
+))]
 pub async fn send_wait_async(channel: Channel) {
     use embassy_time::Duration;
     const POLL_INTERVAL: Duration = Duration::from_micros(10);
@@ -142,7 +156,8 @@ pub async fn send_wait_async(channel: Channel) {
         |s| s & mask == 0,
         POLL_INTERVAL,
         TIMEOUT,
-    ).await;
+    )
+    .await;
 
     let mut ipc_w = ipc();
     ipc_w.write32(IPC_TRIG_OFF, mask);
@@ -152,7 +167,8 @@ pub async fn send_wait_async(channel: Channel) {
         |s| s & mask == 0,
         POLL_INTERVAL,
         TIMEOUT,
-    ).await;
+    )
+    .await;
 }
 
 // ── Receive ───────────────────────────────────────────────────────────────────

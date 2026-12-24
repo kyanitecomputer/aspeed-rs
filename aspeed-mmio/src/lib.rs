@@ -15,7 +15,7 @@ mod polling;
 mod register;
 
 pub use block::MmioBlock;
-pub use polling::{poll_until, TimeoutError};
 #[cfg(feature = "async")]
 pub use polling::poll_until_async;
+pub use polling::{poll_until, TimeoutError};
 pub use register::{ReadOnly, ReadWrite, WriteOnly};

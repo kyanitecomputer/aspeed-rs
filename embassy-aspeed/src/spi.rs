@@ -108,7 +108,8 @@ pub fn ast2700_fmc_dma_read_sync(flash_offset: usize, dst: usize, len: usize) ->
         || fmc.read32(FMC_IRQ_CTRL),
         |v| v & DMA_STATUS != 0,
         DMA_TIMEOUT_LOOPS,
-    ).is_ok();
+    )
+    .is_ok();
 
     if ok {
         fmc.write32(FMC_DMA_CTRL, 0);
@@ -235,13 +236,21 @@ struct SpiCeProxy {
 #[cfg(feature = "ast1060")]
 impl CeCtrl for FmcCeProxy {
     fn read_ctrl(&self) -> u32 {
-        if self.ce_idx == 0 { self.r.CE0_CTRL().read().0 } else { self.r.CE1_CTRL().read().0 }
+        if self.ce_idx == 0 {
+            self.r.CE0_CTRL().read().0
+        } else {
+            self.r.CE1_CTRL().read().0
+        }
     }
     fn write_ctrl(&self, val: u32) {
         if self.ce_idx == 0 {
-            self.r.CE0_CTRL().write(|w| { w.0 = val; });
+            self.r.CE0_CTRL().write(|w| {
+                w.0 = val;
+            });
         } else {
-            self.r.CE1_CTRL().write(|w| { w.0 = val; });
+            self.r.CE1_CTRL().write(|w| {
+                w.0 = val;
+            });
         }
     }
 }
@@ -249,13 +258,21 @@ impl CeCtrl for FmcCeProxy {
 #[cfg(feature = "ast1060")]
 impl CeCtrl for SpiCeProxy {
     fn read_ctrl(&self) -> u32 {
-        if self.ce_idx == 0 { self.r.CE0_CTRL().read().0 } else { self.r.CE1_CTRL().read().0 }
+        if self.ce_idx == 0 {
+            self.r.CE0_CTRL().read().0
+        } else {
+            self.r.CE1_CTRL().read().0
+        }
     }
     fn write_ctrl(&self, val: u32) {
         if self.ce_idx == 0 {
-            self.r.CE0_CTRL().write(|w| { w.0 = val; });
+            self.r.CE0_CTRL().write(|w| {
+                w.0 = val;
+            });
         } else {
-            self.r.CE1_CTRL().write(|w| { w.0 = val; });
+            self.r.CE1_CTRL().write(|w| {
+                w.0 = val;
+            });
         }
     }
 }

@@ -120,8 +120,8 @@ impl Manifest {
     /// keeping the container format in one place (byte-verified against the
     /// `cairn` writer and the official ASPEED A2 image).
     pub fn parse_at(bundle_base: usize) -> Result<Self, ManifestError> {
-        let container = crate::flsh::Container::parse(|off| rd32(bundle_base + off))
-            .map_err(|e| match e {
+        let container =
+            crate::flsh::Container::parse(|off| rd32(bundle_base + off)).map_err(|e| match e {
                 crate::flsh::FlshError::TooManyImages => ManifestError::TooManyImages,
                 crate::flsh::FlshError::ImageNotFound => ManifestError::ImageNotFound,
                 // BadMagic / BadVersion both mean the bundle header is invalid.

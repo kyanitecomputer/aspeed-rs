@@ -28,10 +28,11 @@ type AspeedRs struct{}
 
 // rustContainer returns a Rust nightly container with all three embedded targets
 // and the aspeed-data sibling mounted at the path the Cargo.toml expects.
+//
+// No cache volume holds the cargo registry: cargo unpacks crates without a lock
+// that works across containers, so that parallel builds break each other. The
+// crates are downloaded once for all targets that are built from the container.
 func (m *AspeedRs) rustContainer(src *dagger.Directory, aspeedData *dagger.Directory) *dagger.Container {
-	cargoCache := dag.CacheVolume("cargo-registry")
-	buildCache := dag.CacheVolume("cargo-build-aspeed-rs")
-
 	return dag.Container().
 		From("rust:1-slim").
 		WithExec([]string{
@@ -44,18 +45,16 @@ func (m *AspeedRs) rustContainer(src *dagger.Directory, aspeedData *dagger.Direc
 			"--no-self-update",
 		}).
 		WithExec([]string{"rustup", "default", rustChannel}).
-		WithMountedCache("/usr/local/cargo/registry", cargoCache).
-		WithMountedCache("/build/target", buildCache).
 		// aspeed-pac is referenced via path = "../../aspeed-data/aspeed-pac"
 		WithDirectory("/build/aspeed-data", aspeedData).
 		WithDirectory("/build/aspeed-rs", src).
-		WithWorkdir("/build/aspeed-rs")
+		WithWorkdir("/build/aspeed-rs").
+		WithExec([]string{"cargo", "fetch"})
 }
 
 // hostContainer returns a Rust nightly container for host-target tests (x86_64).
 // aspeed-pac is a path dep so aspeed-data must still be mounted.
 func (m *AspeedRs) hostContainer(src *dagger.Directory, aspeedData *dagger.Directory) *dagger.Container {
-	cargoCache := dag.CacheVolume("cargo-registry")
 	return dag.Container().
 		From("rust:1-slim").
 		WithExec([]string{
@@ -65,10 +64,10 @@ func (m *AspeedRs) hostContainer(src *dagger.Directory, aspeedData *dagger.Direc
 			"--no-self-update",
 		}).
 		WithExec([]string{"rustup", "default", rustChannel}).
-		WithMountedCache("/usr/local/cargo/registry", cargoCache).
 		WithDirectory("/build/aspeed-data", aspeedData).
 		WithDirectory("/build/aspeed-rs", src).
-		WithWorkdir("/build/aspeed-rs")
+		WithWorkdir("/build/aspeed-rs").
+		WithExec([]string{"cargo", "fetch"})
 }
 
 // Check compiles embassy-aspeed for all three chip targets.

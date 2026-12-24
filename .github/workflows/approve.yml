@@ -1,0 +1,21 @@
+name: Approve
+
+# Bot approval once CI passed; see kyanitecomputer/.github/.github/workflows/approve.yml.
+# workflow_run only fires for workflows on the default branch.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  approve:
+    permissions:
+      checks: read
+      contents: read
+      pull-requests: write
+      statuses: read
+    uses: kyanitecomputer/.github/.github/workflows/approve.yml@main

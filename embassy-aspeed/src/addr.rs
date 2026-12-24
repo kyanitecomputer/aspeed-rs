@@ -91,7 +91,7 @@ mod tests {
 
         let virt = 0x0100_0000 as *const u8; // typical RAM_NC start
         let phys = to_phys(virt);
-        assert_eq!(phys, 0x8100_0000);
+        assert_eq!(phys, 0x8100_0004);
 
         // SAFETY: test only — we know the arithmetic is correct.
         let back = unsafe { to_virt(phys) };

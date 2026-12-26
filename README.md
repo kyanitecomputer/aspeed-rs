@@ -1,65 +1,24 @@
 # aspeed-rs
 
-Async Rust HAL for ASPEED SoC coprocessors and standalone SoCs, built on the [Embassy](https://embassy.dev/) framework.
+Rust drivers for the small processors in ASPEED's management controllers, the ones that boot
+the chip or watch over it. They are `no_std` and async, on
+[Embassy](https://embassy.dev). For the main Arm cores see [aspeed-go](https://github.com/kyanitecomputer/aspeed-go).
 
-Part of the [Kyanite](https://github.com/kyanitecomputer) stack.
+> **Experimental.** Expect breaking changes.
 
-> **Status:** experimental — expect breaking changes.
+## Chips
 
-## Supported chips
+Enable exactly one feature of `embassy-aspeed`:
 
-| Feature flag | SoC | Core | Target triple | HAL status |
-|---|---|---|---|---|
-| `ast2600-ssp` | AST2600 SSP | Cortex-M3 | `thumbv7m-none-eabi` | ✅ UART / GPIO / IPC / WDT / Timer / Clock |
-| `ast1060` | AST1060 | Cortex-M4F | `thumbv7em-none-eabihf` | ✅ UART / GPIO / I2C / SPI / WDT / Timer / Clock |
-| `ast2700-bootmcu` | AST2700 BootMCU | RV32IMC (ibex) | `riscv32imc-unknown-none-elf` | ✅ UART / IPC1 / Timer |
-| `ast2700-ssp` | AST2700 SSP | Cortex-M4F | `thumbv7em-none-eabihf` | ❌ Not started |
-| `ast2700-tsp` | AST2700 TSP | Cortex-M4F | `thumbv7em-none-eabihf` | ❌ Not started |
+| Feature | Processor | Drivers |
+|---|---|---|
+| `ast1060` | AST1060, Cortex-M4F | UART, GPIO, serial GPIO, I2C, I3C, SPI flash, SPI and I2C filters, ADC, timer, watchdog, hashing, RSA, ECDSA, random numbers |
+| `ast2600-ssp` | AST2600 SSP, Cortex-M3 | UART, GPIO, I2C, ADC, PWM and fan speed, timer, watchdog, hashing, mailbox to the main cores |
+| `ast2700-bootmcu` | AST2700 BootMCU, RV32IMC | UART, SPI flash, DRAM training, die-to-die link, Caliptra, OTP, eMMC and DisplayPort bring-up, start of the other cores |
 
-## Driver inventory
+The SSP and TSP cores of the AST2700 are not supported yet.
 
-| Module | Chips | Description |
-|--------|-------|-------------|
-| `boot` | ast2600-ssp, ast1060 | `pre_init`: VTOR, FPU, cache, SCU unlock |
-| `boot_rv` | ast2700-bootmcu | RV32 `pre_init` |
-| `clock` | ast2600-ssp, ast1060 | `ClockGate` enable/disable |
-| `uart` | all three | 16550 async TX/RX |
-| `gpio` | ast2600-ssp, ast1060 | v1 GPIO (async edge wait) |
-| `ipc` | ast2600-ssp | 15-channel IPC doorbell |
-| `ipc1` | ast2700-bootmcu | Data-channel polling IPC |
-| `i2c` | ast1060 | Async I2C controller |
-| `spi` | ast1060 | SPI/FMC |
-| `wdt` | ast2600-ssp, ast1060 | WDT + software reboot |
-| `timer` | ast2600-ssp, ast1060 | 8-channel countdown |
-| `addr` | all | Address translation (virtual ↔ physical) |
-| `time_driver` | ast2600-ssp, ast1060 | SysTick Embassy time driver |
-| `time_driver_rv` | ast2700-bootmcu | 64-bit custom timer |
-
-## Dependencies
-
-- [`aspeed-data`](https://github.com/kyanitecomputer/aspeed-data) — provides the generated `aspeed-pac` Peripheral Access Crate. Required as a sibling directory at `../aspeed-data` during local development. Post-push: switches to a `git =` Cargo dependency.
-- [Embassy](https://github.com/embassy-rs/embassy) — async embedded runtime (git dependency, pinned rev)
-
-## Build and check
-
-All automation uses [Dagger](https://dagger.io). `aspeed-data` comes from GitHub at the commit pinned in `.dagger/main.go`; pass `--aspeed-data ../aspeed-data` to build against a local checkout.
-
-```sh
-# Check all chip targets compile
-dagger call check
-
-# Run host-side unit tests
-dagger call test
-
-# Full CI pipeline
-dagger call ci
-```
-
-## Using in firmware
-
-Firmware binaries (examples, applications) live in [`aspeed-mcu-runtime`](https://github.com/kyanitecomputer/aspeed-mcu-runtime). This crate is a library only — no `[[bin]]` entries.
-
-Quick start (from aspeed-mcu-runtime):
+## Use it
 
 ```rust
 #![no_std]
@@ -76,16 +35,30 @@ async fn main(_spawner: Spawner) {
 }
 ```
 
+This repository has only the library. Complete firmware is in
+[mcu-runtime](https://github.com/kyanitecomputer/mcu-runtime), the register definitions come from
+[aspeed-data](https://github.com/kyanitecomputer/aspeed-data).
+
+## Build it
+
+You need [Dagger](https://dagger.io). To use a local checkout of the register definitions, add
+`--aspeed-data ../aspeed-data`.
+
+```sh
+dagger call check   # compile for every chip
+dagger call test    # unit tests on the host
+dagger call ci      # everything CI runs
+```
+
+Without Dagger, Cargo expects aspeed-data to be checked out next to this repository.
+
 ## Contributing
 
-See the org-wide [CONTRIBUTING guide](https://github.com/kyanitecomputer/.github/blob/main/CONTRIBUTING.md).
-Contributions are dual-licensed.
-
-## Security
-
-See the org-wide [SECURITY policy](https://github.com/kyanitecomputer/.github/blob/main/SECURITY.md).
+The [contributing guide](https://github.com/kyanitecomputer/.github/blob/main/CONTRIBUTING.md) applies to all Kyanite repositories.
+Working with an LLM? [AGENTS.md](AGENTS.md) is written for it, and
+[Using LLMs](https://github.com/kyanitecomputer/.github/blob/main/CONTRIBUTING.md#using-llms) has the
+rules. Please report vulnerabilities [in private](https://github.com/kyanitecomputer/.github/blob/main/SECURITY.md).
 
 ## License
 
-Dual-licensed under either of Apache-2.0 ([LICENSE-APACHE](LICENSE-APACHE)) or
-MIT ([LICENSE-MIT](LICENSE-MIT)) at your option.
+[Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.

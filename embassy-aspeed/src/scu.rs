@@ -74,7 +74,7 @@ pub fn silicon_rev() -> (DeviceId, HwRev) {
 
 /// Read the DDR type from the hardware strap.
 ///
-/// Strap pin: GPIOG0 (AST2700 datasheet §29.2).
+/// Strap pin: GPIOG0.
 /// 0 = DDR5, 1 = DDR4 (PAC renders 1-bit enum field as bool).
 ///
 /// Returns a `DdrType` for use with SDRAMMC.MAIN_CONF.DDR_TYPE.

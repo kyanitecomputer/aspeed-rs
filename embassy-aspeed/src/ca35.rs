@@ -1,6 +1,6 @@
 //! AST2700 CA35 (Cortex-A35 quad-core) release sequence.
 //!
-//! After boot firmware (ATF, OP-TEE, U-Boot) has been loaded into DRAM,
+//! After boot firmware (TF-A, OP-TEE, BL33) has been loaded into DRAM,
 //! this module programs the reset vector base address registers and releases
 //! the CA35 cores from reset.
 //!
@@ -70,7 +70,7 @@ const DRAMC_MPU_EN: u32 = 1 << 0;
 const DRAMC_MPU_CA35_SECURE_READWRITE: u32 = 0xF0;
 const DRAMC_MPU_MASTER_SLIM: u32 = 1 << 19;
 /// GFX (SOC display controller / CRT scanout) master in the MPU MASTER_1 word
-/// (vendor MPU bitmap: {MPU_ID_GFX, ofst 0x14, BIT(7)}). The CRT scanout DMA
+/// at offset 0x14. The CRT scanout DMA
 /// must be permitted to READ the framebuffer or the display shows black.
 const DRAMC_MPU_MASTER_GFX: u32 = 1 << 7;
 const DRAMC_MPU_STRIDE: usize = 0x40;
@@ -125,7 +125,7 @@ pub fn set_rvbar(atf_load_addr: usize) {
 
 /// Set the CA35 BL33/non-secure entry point mailbox (SMP_EP0).
 ///
-/// Called when U-Boot is loaded directly (no ATF). The CA35 primary core
+/// Called when BL33 is loaded directly (no TF-A). The CA35 primary core
 /// jumps here after reset vector handling.
 pub fn set_primary_ep(load_addr: usize) {
     let ep_arm = (load_addr as u64 - ASPEED_DRAM_BASE) | SYS_DRAM_BASE;

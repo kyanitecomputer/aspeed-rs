@@ -3,9 +3,6 @@
  * Used as `memory.x` by cortex-m-rt (INCLUDE'd at the top of link.x).
  * Build.rs copies this file to OUT_DIR/memory.x and adds OUT_DIR to the
  * linker search path.
- *
- * Sources:
- *   ast1060v19.pdf  v1.9  Section 7.1 — Memory map
  */
 
 /* ── Memory regions ──────────────────────────────────────────────────────────
@@ -19,7 +16,7 @@
  *   initial SP and Reset vector from there. Code executes XIP from flash.
  *   SRAM is used for .data, .bss, and stack.
  *
- * Address split (matches Hubris ast1060 memory.toml reference):
+ * Address split:
  *   FLASH (rx):  0x0000_0000 – 0x0001_FFFF (128 KB for code + rodata)
  *   RAM   (rwx): 0x0002_0000 – 0x000B_FFFF (640 KB for data/bss/stack)
  *   Total SRAM used = 768 KB (128 + 640).

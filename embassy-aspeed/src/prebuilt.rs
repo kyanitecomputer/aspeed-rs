@@ -44,11 +44,6 @@
 //! SPI FMC XIP window: 0x20000000 – 0x3FFFFFFF (512 MB, read-only).
 //! ASTH text offset for A1 silicon: 0x20000 from flash start.
 //! FMC binary follows ASTH header at: SPI_BASE + 0x20000 + 2560.
-//!
-//! # Source
-//!
-//! AST2700 secure boot guide §2.1 (ASTH header format).
-//! Derived independently from header structure; no vendor code copied.
 
 /// SPI FMC XIP base address (BootMCU view).
 const SPI_BASE: usize = 0x2000_0000;

@@ -23,7 +23,7 @@ const (
 
 	// aspeedDataCommit is the aspeed-data that the crates are built against
 	// unless --aspeed-data names another one.
-	aspeedDataCommit = "9829809401ac26df23a0d95e0347b16fd047eeaa" // main
+	aspeedDataCommit = "a9a5b8d13406546c21c6f0a548be6f3e2c742487" // main
 )
 
 // chipTargets lists every (feature, triple) that embassy-aspeed must compile for.

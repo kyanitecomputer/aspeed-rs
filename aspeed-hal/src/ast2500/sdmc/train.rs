@@ -1,6 +1,8 @@
 //! Pure decision logic of the AST2500 DRAM training, kept free of MMIO so
 //! the host can test it.
 
+use super::regs;
+
 /// Sweeps per Vref scan before the attempt fails.
 pub const SWEEP_ATTEMPTS: usize = 4;
 
@@ -23,6 +25,25 @@ pub struct Window {
 }
 
 impl Window {
+    fn start(setting: u8, metric: u8) -> Self {
+        Window {
+            first: setting,
+            last: setting,
+            passes: 1,
+            best: setting,
+            best_metric: metric,
+        }
+    }
+
+    fn add(&mut self, setting: u8, metric: u8) {
+        self.last = setting;
+        self.passes = self.passes.saturating_add(1);
+        if metric > self.best_metric {
+            self.best = setting;
+            self.best_metric = metric;
+        }
+    }
+
     /// Midpoint of the window, rounded up: the DRAM-side Vref to program.
     pub const fn center(&self) -> u8 {
         (self.first as u16 + self.last as u16).div_ceil(2) as u8
@@ -49,24 +70,9 @@ pub fn sweep<E>(
 ) -> Result<Option<Window>, E> {
     let mut window: Option<Window> = None;
     for setting in settings {
-        match (probe(setting)?, window.as_mut()) {
-            (Some(metric), None) => {
-                window = Some(Window {
-                    first: setting,
-                    last: setting,
-                    passes: 1,
-                    best: setting,
-                    best_metric: metric,
-                })
-            }
-            (Some(metric), Some(w)) => {
-                w.last = setting;
-                w.passes = w.passes.saturating_add(1);
-                if metric > w.best_metric {
-                    w.best = setting;
-                    w.best_metric = metric;
-                }
-            }
+        match (probe(setting)?, &mut window) {
+            (Some(metric), Some(w)) => w.add(setting, metric),
+            (Some(metric), None) => window = Some(Window::start(setting, metric)),
             (None, Some(_)) => break,
             (None, None) => {}
         }
@@ -81,20 +87,21 @@ pub fn scan<E, S: IntoIterator<Item = u8>>(
 ) -> Result<Window, ScanError<E>> {
     for _ in 0..SWEEP_ATTEMPTS {
         if let Some(w) = sweep(settings(), &mut probe).map_err(ScanError::Probe)? {
-            return if w.passes < MIN_PASSES {
-                Err(ScanError::Margin(w))
-            } else {
+            return if w.passes >= MIN_PASSES {
                 Ok(w)
+            } else {
+                Err(ScanError::Margin(w))
             };
         }
     }
     Err(ScanError::NoPass)
 }
 
-/// Smaller of the DQL and DQH read-eye pass windows in MCR3D0.
-pub const fn eye_metric(mcr3d0: u32) -> u8 {
-    let dql = mcr3d0 as u8;
-    let dqh = (mcr3d0 >> 8) as u8;
+/// Smaller of the pass windows of the two byte lanes in the read data eye
+/// word of the PHY: the low lane in the lowest byte, the high lane above it.
+pub const fn eye_metric(eye: u32) -> u8 {
+    let dql = eye as u8;
+    let dqh = (eye >> 8) as u8;
     if dql < dqh {
         dql
     } else {
@@ -102,17 +109,17 @@ pub const fn eye_metric(mcr3d0: u32) -> u8 {
     }
 }
 
-/// Final read-training margin check on MCR3A0 (gate) and MCR3D0 (eye),
-/// both byte lanes of each. Bits above the two lanes of MCR3D0 have no known
-/// meaning; an eye with any of them set passes.
-pub const fn margins_ok(mcr3a0: u32, mcr3d0: u32) -> bool {
-    (mcr3a0 & 0xFFFF) >= 0x150
-        && (mcr3a0 >> 16) >= 0x150
-        && (mcr3d0 & !0xFF00) >= 0x90
-        && (mcr3d0 >> 8) >= 0x90
+/// Final read training margin check on the gate window and the read data
+/// eye window of the PHY, both byte lanes of each. Bits above the two lanes
+/// of the eye word have no known meaning; an eye with any of them set passes.
+pub const fn margins_ok(gate: u32, eye: u32) -> bool {
+    (gate & 0xFFFF) >= 0x150
+        && (gate >> 16) >= 0x150
+        && (eye & !0xFF00) >= 0x90
+        && (eye >> 8) >= 0x90
 }
 
-/// DRAM capacity, as encoded in MCR04 bits 1:0.
+/// DRAM capacity, as the memory size field of `CONFIG` codes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Capacity {
     Mib128 = 0,
@@ -122,7 +129,7 @@ pub enum Capacity {
 }
 
 impl Capacity {
-    /// Capacity from MCR04 bits 1:0.
+    /// Capacity from the memory size field.
     pub const fn from_bits(bits: u8) -> Self {
         match bits & 3 {
             0 => Capacity::Mib128,
@@ -158,15 +165,18 @@ impl Capacity {
     }
 }
 
-/// MCR54 value protecting `[0, bytes)`: the range field holds the last
-/// MiB index, bits 29:20.
+/// `ECC_RANGE` value protecting `[0, bytes)`: the range field holds the
+/// index of the last MiB.
 pub const fn ecc_range(bytes: u32) -> u32 {
-    (bytes - (1 << 20)) & 0x3FF0_0000
+    let mut range = regs::SDMC_ECC_RANGE(0);
+    range.set_MAX((bytes >> 20).wrapping_sub(1) as u16);
+    range.0
 }
 
-/// Bytes that the MCR54 value `range` protects, the inverse of [`ecc_range`].
+/// Bytes that the `ECC_RANGE` value `range` protects, the inverse of
+/// [`ecc_range`].
 pub const fn ecc_bytes(range: u32) -> u32 {
-    (range & 0x3FF0_0000) + (1 << 20)
+    (regs::SDMC_ECC_RANGE(range).MAX() as u32 + 1) << 20
 }
 
 /// Whether ECC over `protected` bytes, plus its 1/8 code storage, fits in

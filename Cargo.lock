@@ -16,7 +16,7 @@ name = "aspeed-hal"
 version = "0.1.0"
 dependencies = [
  "aspeed-mmio",
- "aspeed-pac 0.1.0 (git+https://github.com/kyanitecomputer/aspeed-data?rev=417bf40e0198f95359f2678847a61722b761a2d3)",
+ "aspeed-pac 0.1.0 (git+https://github.com/kyanitecomputer/aspeed-data?rev=9829809401ac26df23a0d95e0347b16fd047eeaa)",
 ]
 
 [[package]]
@@ -38,7 +38,7 @@ dependencies = [
 [[package]]
 name = "aspeed-pac"
 version = "0.1.0"
-source = "git+https://github.com/kyanitecomputer/aspeed-data?rev=417bf40e0198f95359f2678847a61722b761a2d3#417bf40e0198f95359f2678847a61722b761a2d3"
+source = "git+https://github.com/kyanitecomputer/aspeed-data?rev=9829809401ac26df23a0d95e0347b16fd047eeaa#9829809401ac26df23a0d95e0347b16fd047eeaa"
 
 [[package]]
 name = "autocfg"

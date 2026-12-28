@@ -1,47 +1,38 @@
-//! Firmware SPI controller (FMC) of the AST2400 and AST2500: CE0 read mode
-//! and read timing. Both share the CE control, DMA and read timing
-//! compensation registers; the SoC modules supply the AHB clock.
+//! Firmware SPI controller (FMC): CE0 read mode and read timing. The AST2400
+//! and AST2500 share the registers, the AST2600 has its own; the SoC modules
+//! supply the AHB clock.
 //!
-//! After reset CE0 reads with the normal read command (03h) at HCLK/16.
+//! After reset CE0 reads with the normal read command (03h) at a slow clock.
 //! [`fast_read`] switches it to the dual output fast read (3Bh) at the
 //! fastest SPI clock up to a limit whose read delay calibrates. Each trial
 //! runs on the FMC DMA engine in checksum calibration mode, which carries its
 //! own clock and delay but reads with CE0's command and IO mode. CE0 itself
-//! therefore reads with 3Bh at HCLK/16 during the calibration: code executing
-//! in place from CE0 runs on only if the flash answers 3Bh.
+//! therefore reads with 3Bh at a slow clock during the calibration: code
+//! executing in place from CE0 runs on only if the flash answers 3Bh.
 
-use aspeed_pac as pac;
-#[cfg(feature = "ast2400")]
-use pac::fmc_ast2400_v1 as regs;
-#[cfg(feature = "ast2500")]
-use pac::fmc_ast2500_v1 as regs;
+#[cfg(not(feature = "ast2600"))]
+mod ast2400;
+#[cfg(not(feature = "ast2600"))]
+use ast2400 as controller;
+#[cfg(feature = "ast2600")]
+mod ast2600;
+#[cfg(feature = "ast2600")]
+use ast2600 as controller;
 
-/// CE0 control (FMC10) for the dual output fast read (3Bh) with one dummy
-/// byte, before the clock selection.
-const CE0_DUAL_FAST_READ: u32 = 0b010 << 28 | 0x3B << 16 | 1 << 6 | 0b01;
-/// FMC80: DMA enable, checksum only, calibration mode.
-const DMA_CALIBRATE: u32 = 0b1101;
-/// Polls of the DMA status before a checksum counts as failed.
-const DMA_POLLS: u32 = 1_000_000;
-/// Delay steps per divisor: 0 to 5 HCLK, each without and with 4 ns.
+/// Delay steps per divisor: 0 to 5 HCLK, each without and with about half a
+/// cycle more.
 const DELAY_STEPS: u8 = 12;
-/// Divisors with a read delay field in FMC94; slower clocks need none.
+/// Largest divisor with a read delay setting; slower clocks need none.
 const TIMED_DIVISORS: u32 = 5;
 /// Checksums per trial setting.
 const TRIAL_REPEATS: usize = 2;
 
-/// FMC10\[11:8\] clock selection for HCLK/`div`, `div` from 1 to 16.
+/// Clock selection of CE0 and of the DMA for HCLK/`div`, `div` from 1 to 16.
 const fn divisor_code(div: u32) -> u32 {
     const CODES: [u32; 16] = [
         0xF, 0x7, 0xE, 0x6, 0xD, 0x5, 0xC, 0x4, 0xB, 0x3, 0xA, 0x2, 0x9, 0x1, 0x8, 0x0,
     ];
     CODES[div as usize - 1]
-}
-
-/// FMC94 delay field for step `step`: HCLK cycles in bits \[2:0\], the
-/// 4 ns data input delay in bit 3.
-const fn delay_code(step: u8) -> u32 {
-    (step / 2) as u32 | if step & 1 != 0 { 8 } else { 0 }
 }
 
 /// Smallest HCLK divisor whose SPI clock does not exceed `max_hz`; above 16
@@ -75,11 +66,11 @@ pub struct Ce0Read {
     /// SPI clock is HCLK divided by this.
     pub divisor: u32,
     pub spi_hz: u32,
-    /// FMC94 read delay field for the divisor, if it has one.
+    /// Read delay setting for the divisor, if it has one.
     pub delay: Option<u32>,
 }
 
-/// Why [`fast_read`] left CE0 in normal read mode at HCLK/16.
+/// Why [`fast_read`] left CE0 in normal read mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     /// The calibration area reads mostly as all zeros or all ones, or is not
@@ -95,33 +86,32 @@ pub enum Error {
 /// Switch CE0 to the dual output fast read at the fastest SPI clock up to
 /// `max_hz`, of an AHB clock of `hclk` Hz, that reads the `len` bytes at
 /// `area` (an address in the CE0 window, word aligned) correctly. The
-/// reference is their checksum in normal read mode at HCLK/16, the reset
-/// setting, so a flash without the dual output read fails every trial rather
-/// than calibrating against garbage. Divisors up to 5 calibrate a read delay
-/// with one passing step either side; slower ones need a single matching
-/// checksum.
+/// reference is their checksum in normal read mode at HCLK/16, so a flash
+/// without the dual output read fails every trial rather than calibrating
+/// against garbage. Divisors up to 5 calibrate a read delay with one passing
+/// step either side; slower ones need a single matching checksum.
 ///
 /// A caller that runs from CE0 needs a flash with the 3Bh read and one dummy
 /// byte: CE0 uses that command from the first trial on.
 ///
-/// On failure CE0 is back in normal read mode at HCLK/16.
+/// On failure CE0 is back in normal read mode at the clock after reset.
 pub fn fast_read(hclk: u32, max_hz: u32, area: u32, len: u32) -> Result<Ce0Read, Error> {
-    let fmc = pac::FMC;
-    let ce0 = fmc.CE_N_CTRL(0);
-    ce0.write_value(regs::FMC_CE_N_CTRL(0));
+    controller::normal_read();
     if !area.is_multiple_of(4) || !len.is_multiple_of(4) || !varied(area, len) {
         return Err(Error::UniformArea);
     }
-    let golden = checksum(area, len, divisor_code(16), 0).ok_or(Error::Dma)?;
+    let golden = controller::checksum(area, len, divisor_code(16), 0).ok_or(Error::Dma)?;
 
-    ce0.write_value(regs::FMC_CE_N_CTRL(CE0_DUAL_FAST_READ));
-    for divisor in first_divisor(hclk, max_hz)..=16 {
+    controller::dual_read(divisor_code(16));
+    for divisor in first_divisor(hclk, max_hz).max(controller::MIN_DIVISOR)..=16 {
         let code = divisor_code(divisor);
-        let matches =
-            |delay| (0..TRIAL_REPEATS).all(|_| checksum(area, len, code, delay) == Some(golden));
+        let matches = |delay| {
+            (0..TRIAL_REPEATS).all(|_| controller::checksum(area, len, code, delay) == Some(golden))
+        };
         let delay = if divisor <= TIMED_DIVISORS {
-            match pick_delay((0..DELAY_STEPS).map(|step| matches(delay_code(step)))) {
-                Some(step) => Some(delay_code(step)),
+            let steps = (0..DELAY_STEPS).map(controller::delay_code);
+            match pick_delay(steps.map(matches)) {
+                Some(step) => Some(controller::delay_code(step)),
                 None => continue,
             }
         } else if matches(0) {
@@ -130,18 +120,16 @@ pub fn fast_read(hclk: u32, max_hz: u32, area: u32, len: u32) -> Result<Ce0Read,
             continue;
         };
         if let Some(delay) = delay {
-            let shift = 4 * (divisor - 1);
-            let timing = fmc.READ_TIMING().read().0 & !(0xF << shift) | delay << shift;
-            fmc.READ_TIMING().write_value(regs::FMC_READ_TIMING(timing));
+            controller::set_delay(divisor, delay);
         }
-        ce0.write_value(regs::FMC_CE_N_CTRL(CE0_DUAL_FAST_READ | code << 8));
+        controller::dual_read(code);
         return Ok(Ce0Read {
             divisor,
             spi_hz: hclk / divisor,
             delay,
         });
     }
-    ce0.write_value(regs::FMC_CE_N_CTRL(0));
+    controller::normal_read();
     Err(Error::NoTiming)
 }
 
@@ -159,20 +147,6 @@ fn varied(area: u32, len: u32) -> bool {
         .is_some()
 }
 
-/// Checksum the area through the DMA engine in calibration mode, with SPI
-/// clock selection `clock` and read delay field `delay`.
-fn checksum(area: u32, len: u32, clock: u32, delay: u32) -> Option<u32> {
-    let fmc = pac::FMC;
-    fmc.DMA_FLASH_ADDR().write_value(regs::FMC_VALUE32(area));
-    fmc.DMA_LEN().write(|w| w.set_LEN(len / 4 - 1));
-    fmc.DMA_CTRL()
-        .write_value(regs::FMC_DMA_CTRL(DMA_CALIBRATE | clock << 4 | delay << 8));
-    let done = (0..DMA_POLLS).any(|_| fmc.IRQ_CTRL().read().DMA_STATUS());
-    let sum = fmc.DMA_CHECKSUM().read().0;
-    fmc.DMA_CTRL().write_value(regs::FMC_DMA_CTRL(0));
-    done.then_some(sum)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,13 +158,6 @@ mod tests {
         assert_eq!(divisor_code(4), 0x6);
         assert_eq!(divisor_code(5), 0xD);
         assert_eq!(divisor_code(16), 0x0);
-    }
-
-    #[test]
-    fn delay_steps_alternate_the_4ns_input_delay() {
-        let codes: [u32; 4] = core::array::from_fn(|i| delay_code(i as u8));
-        assert_eq!(codes, [0x0, 0x8, 0x1, 0x9]);
-        assert_eq!(delay_code(11), 0xD);
     }
 
     #[test]

@@ -48,8 +48,8 @@ pub fn init() {
     let (_, hw) = crate::scu::silicon_rev();
     let masks = match hw {
         crate::scu::HwRev::A0 => A0_MASKS,
-        // A2 defaults to the A1 masks until the A2 register deltas are verified
-        // against the datasheet / BootMCU FMC; A2 is a minor A1 stepping.
+        // A2 defaults to the A1 masks until its registers are
+        // compared with those of the A1.
         crate::scu::HwRev::A1 | crate::scu::HwRev::A2 | crate::scu::HwRev::Unknown(_) => A1_MASKS,
     };
 

@@ -1,6 +1,6 @@
 //! AST2700 OTP controller driver.
 //!
-//! OTP addresses are 16-bit word indices, matching ASPEED Zephyr and U-Boot.
+//! OTP addresses are 16-bit word indices.
 //!
 //! # Sync and async
 //!

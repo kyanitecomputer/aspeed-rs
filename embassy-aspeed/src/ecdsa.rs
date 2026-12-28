@@ -45,7 +45,7 @@ use crate::pac;
 
 // ── SECURE peripheral register offsets (raw byte offsets from base) ───────────
 
-// Magic word used for ECC engine sequencing (vendor driver pattern).
+// Magic word of the ECC engine start sequence.
 const SECURE_MAGIC_OFF: usize = 0x7c;
 
 // OTP curve-parameter offsets (read from SEC hardware, not programmed by SW).
@@ -138,7 +138,7 @@ impl Ecdsa {
         // A coefficient = 0 (secp384r1 handled internally by hardware).
         sram_zero(ECDSA_SRAM_BASE + SRAM_A, SCALAR_BYTES);
 
-        // Step 4: write magic word (vendor sequencing requirement).
+        // Step 4: write the magic word.
         unsafe { MmioBlock::new(sec_base) }.write32(SECURE_MAGIC_OFF, 0x0300_f00b);
 
         // Step 5: load public key and signature into SRAM.

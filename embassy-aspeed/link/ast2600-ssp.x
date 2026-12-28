@@ -3,11 +3,6 @@
  * Used as `memory.x` by cortex-m-rt (INCLUDE'd at the top of link.x).
  * Build.rs copies this file to OUT_DIR/memory.x and adds OUT_DIR to the
  * linker search path.
- *
- * Sources:
- *   ast2600_ssp.md   v0.1f  — SSP memory map (SCUA04 base, XIP model)
- *   ast2600_evb_ast2600_ssp.dts — Zephyr board DTS (memory regions)
- *   ARM Cortex-M3 TRM — VTOR alignment requirement
  */
 
 /* ── Memory regions ──────────────────────────────────────────────────────────

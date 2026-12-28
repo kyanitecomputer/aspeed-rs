@@ -18,9 +18,6 @@
 //! table, machine timer interrupt (cause 7) lands 28 bytes into the trap
 //! handler — mid-instruction → crash.
 //!
-//! `select RISCV_VECTORED_MODE` + `GEN_IRQ_VECTOR_TABLE`
-//! for both A0 and A1 BootMCU in `zephyr/soc/aspeed/ast27xx/Kconfig`.
-//!
 //! Fixed by providing a 256-byte–aligned vector table where every entry
 //! jumps to `default_start_trap` (riscv-rt's full save/dispatch/restore
 //! handler).  `_setup_interrupts` is overridden to set mtvec in Vectored

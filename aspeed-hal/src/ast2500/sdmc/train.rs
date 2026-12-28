@@ -41,7 +41,8 @@ pub enum ScanError<E> {
 }
 
 /// One sweep: probe each setting in order, stop at the first failure after
-/// a pass. `probe` returns `Some(metric)` on pass. `None` if nothing passed.
+/// a pass. The settings must be consecutive, or the window hides the ones
+/// left out. `probe` returns `Some(metric)` on pass. `None` if nothing passed.
 pub fn sweep<E>(
     settings: impl IntoIterator<Item = u8>,
     mut probe: impl FnMut(u8) -> Result<Option<u8>, E>,
@@ -60,7 +61,7 @@ pub fn sweep<E>(
             }
             (Some(metric), Some(w)) => {
                 w.last = setting;
-                w.passes += 1;
+                w.passes = w.passes.saturating_add(1);
                 if metric > w.best_metric {
                     w.best = setting;
                     w.best_metric = metric;
@@ -102,7 +103,8 @@ pub const fn eye_metric(mcr3d0: u32) -> u8 {
 }
 
 /// Final read-training margin check on MCR3A0 (gate) and MCR3D0 (eye),
-/// both byte lanes of each.
+/// both byte lanes of each. Bits above the two lanes of MCR3D0 have no known
+/// meaning; an eye with any of them set passes.
 pub const fn margins_ok(mcr3a0: u32, mcr3d0: u32) -> bool {
     (mcr3a0 & 0xFFFF) >= 0x150
         && (mcr3a0 >> 16) >= 0x150
@@ -162,6 +164,11 @@ pub const fn ecc_range(bytes: u32) -> u32 {
     (bytes - (1 << 20)) & 0x3FF0_0000
 }
 
+/// Bytes that the MCR54 value `range` protects, the inverse of [`ecc_range`].
+pub const fn ecc_bytes(range: u32) -> u32 {
+    (range & 0x3FF0_0000) + (1 << 20)
+}
+
 /// Whether ECC over `protected` bytes, plus its 1/8 code storage, fits in
 /// the `available` bytes below the VGA carve-out.
 pub const fn ecc_fits(protected: u32, available: u32) -> bool {
@@ -190,6 +197,13 @@ mod tests {
         .unwrap();
         assert_eq!((w.first, w.last, w.passes), (0x48, 0x5F, 24));
         assert!(probed[0x60] && !probed[0x61] && !probed[0x70]);
+    }
+
+    #[test]
+    fn the_ecc_range_converts_both_ways() {
+        for mib in [1, 424, 1024] {
+            assert_eq!(ecc_bytes(ecc_range(mib << 20)), mib << 20);
+        }
     }
 
     #[test]
@@ -238,6 +252,7 @@ mod tests {
         assert!(margins_ok(0x0150_0150, 0x0000_9090));
         assert!(!margins_ok(0x014F_0150, 0x0000_9090));
         assert!(!margins_ok(0x0150_0150, 0x0000_908F));
+        assert!(margins_ok(0x0200_0200, 0x0200_0200));
     }
 
     #[test]

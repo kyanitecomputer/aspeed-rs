@@ -18,6 +18,7 @@ const D2PLL_SIC: u8 = 0x18;
 const RGMII_DIV_125MHZ: u8 = 0;
 const RMII_DIV_50MHZ: u8 = 4;
 /// SCU08 MAC bus clock: H-PLL/6 with an RGMII MAC, H-PLL/10 otherwise.
+/// Gigabit needs 100 MHz, that is an H-PLL of 600 MHz or more.
 const MAC_AHB_DIV_RGMII: u8 = 2;
 const MAC_AHB_DIV_RMII: u8 = 4;
 
@@ -118,16 +119,12 @@ pub fn init(cfg: &MacConfig) {
         w.set_RGMII1_RX_PD_DIS(false);
         w.set_RGMII2_TX_PD_DIS(false);
         w.set_RGMII2_RX_PD_DIS(false);
-        if cfg.mac2.mdio {
-            w.set_MDIO2_EN(true);
-        }
+        w.set_MDIO2_EN(cfg.mac2.mdio);
     });
-    if cfg.mac1.mdio {
-        scu.PIN_CTRL3().modify(|w| {
-            w.set_MDC1_EN(true);
-            w.set_MDIO1_EN(true);
-        });
-    }
+    scu.PIN_CTRL3().modify(|w| {
+        w.set_MDC1_EN(cfg.mac1.mdio);
+        w.set_MDIO1_EN(cfg.mac1.mdio);
+    });
 }
 
 #[cfg(test)]

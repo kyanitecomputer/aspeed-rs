@@ -322,8 +322,8 @@ pub struct Dram {
     pub capacity: Capacity,
     /// VGA carve-out at the top of DRAM (SCU70 strap).
     pub vga_bytes: u32,
-    /// Bytes at [`DRAM_BASE`] the payload may use: the ECC range, or the
-    /// capacity below the VGA carve-out.
+    /// Bytes at [`DRAM_BASE`] the payload may use: the ECC range, also when an
+    /// earlier boot set it, or the capacity below the VGA carve-out.
     pub usable_bytes: u32,
     /// `None` when SCU40 showed an earlier boot's initialisation.
     pub training: Option<Training>,
@@ -398,10 +398,21 @@ pub fn init(cfg: &DramConfig, mut on_retry: impl FnMut(TrainError)) -> Result<Dr
             }
             bytes
         }
-        Some(_) => return Err(Error::EccRange),
+        Some(_) => {
+            pac::SDMC.PROTECT().write(|w| w.set_KEY(0));
+            return Err(Error::EccRange);
+        }
+        // A controller that kept running keeps its ECC, whose codes lie above
+        // the range.
+        None if pac::SDMC.CONFIG().read().ECC_EN() => {
+            train::ecc_bytes(pac::SDMC.ECC_RANGE().read().0)
+        }
         None => capacity.bytes() - vga,
     };
 
+    // CLEAR holds the interrupt flags and error counters in reset while set,
+    // and the training leaves it set.
+    pac::SDMC.INT_CTRL().modify(|w| w.set_CLEAR(false));
     pac::SDMC.PROTECT().write(|w| w.set_KEY(0));
     Ok(Dram {
         capacity,

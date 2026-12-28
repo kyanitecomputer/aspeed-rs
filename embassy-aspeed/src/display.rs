@@ -1,9 +1,8 @@
 //! AST2700 DisplayPort MCU bring-up.
 //!
 //! On the AST2700 the DisplayPort MCU (DPMCU) is a small autonomous core that
-//! reads the monitor EDID and performs DP link training. This mirrors the
-//! vendor `dp_init` (aspeed-zephyr-project mcu-runtime `soc/ast2700/dp.c`),
-//! which runs in the BootMCU **before** the CA35 is released: it resets and
+//! reads the monitor EDID and performs DP link training. This module
+//! runs in the BootMCU **before** the CA35 is released: it resets and
 //! clocks the DP/DPMCU, loads the DPMCU firmware into instruction memory,
 //! releases the core, enables its interrupts, and sets the DP scratch handshake.
 //!
@@ -11,7 +10,7 @@
 //! to train the link **while the CA35 is still held in reset**. If the core is
 //! instead released late from the running CA35, the DPMCU's bring-up bus traffic
 //! races the CA35's live DRAM/fabric traffic and intermittently wedges the CA35.
-//! Releasing it here — as the vendor does — lets the DPMCU finish (or nearly
+//! Releasing it here lets the DPMCU finish (or nearly
 //! finish) training during the BootMCU's remaining work (Caliptra auth, payload
 //! loads) so it is idle by the time the CA35 runs. The CA35 still owns the
 //! *display* side (VLink, CRT timing, framebuffer, scanout).
@@ -29,7 +28,7 @@ use aspeed_mmio::MmioBlock;
 const SCU0_BASE: usize = 0x12c0_2000;
 const DPMCU_IMEM_BASE: usize = 0x1102_0000;
 // DPMCU interrupt-control register (MCU_INTR_CTRL) and the DP handshake scratch
-// registers, addressed raw (as in sdrammc.rs) since they live outside the pac's
+// registers, addressed raw since they live outside the pac's
 // DPMCU_REG block / are plain SCU0 scratch words.
 const DPMCU_INT: usize = 0x1101_00e8;
 const SCU0_VGA0_SCRATCH1: usize = 0x12c0_2900;
@@ -44,7 +43,7 @@ const MCU_CTRL_CORE_SW_RST: u32 = 1 << 12;
 const MCU_CTRL_AHBM_SW_RST: u32 = 1 << 8;
 const MCU_CTRL_AHBS_SW_RST: u32 = 1 << 4;
 const MCU_CTRL_AHBS_IMEM_EN: u32 = 1 << 0;
-// MCU_INTR_CTRL EN field is bits[23:16]; vendor writes 0xff there.
+// MCU_INTR_CTRL EN field is bits[23:16], one per interrupt.
 const MCU_INTR_CTRL_EN: u32 = 0xff << 16;
 const SCU0_RST1_DP: u32 = 1 << 28;
 const SCU0_RST1_DPMCU: u32 = 1 << 29;
@@ -90,7 +89,7 @@ fn copy_firmware_to_imem() {
     }
 }
 
-/// Bring up the DisplayPort MCU, mirroring the vendor `dp_init`: reset+clock the
+/// Bring up the DisplayPort MCU: reset+clock the
 /// DP/DPMCU, load the firmware into IMEM, release the core, enable its
 /// interrupts, and set the DP scratch handshake. Returns false if the DP
 /// controller is absent.
@@ -156,7 +155,7 @@ pub fn bring_up_dp() -> bool {
         .write_value(pac::dp_ast2700_v1::MCU_CTRL(ctrl));
 
     // Release the DPMCU core (and its AHB master) so it starts executing the
-    // firmware, then enable its interrupts. Vendor dp_init order.
+    // firmware, then enable its interrupts.
     ctrl |= MCU_CTRL_CORE_SW_RST | MCU_CTRL_AHBM_SW_RST;
     pac::DPMCU_REG
         .CTRL()
@@ -164,7 +163,7 @@ pub fn bring_up_dp() -> bool {
     wr32(DPMCU_INT, MCU_INTR_CTRL_EN);
 
     // DP scratch handshake: hand control to the DPMCU firmware. Bits [11:9]=7
-    // (vendor dp_init) plus bit7|bit12 (vendor vga_init "disable P2A"); the
+    // plus bit7|bit12, which turn P2A off; the
     // DPMCU firmware polls this to advance from the host-programmed state to
     // link training, and sets bit13 when trained.
     for scratch in [SCU0_VGA0_SCRATCH1, SCU0_VGA1_SCRATCH1] {

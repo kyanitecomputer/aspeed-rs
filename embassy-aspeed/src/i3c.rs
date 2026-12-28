@@ -1,4 +1,4 @@
-//! I3C master driver (AST1060) — clean-room PAC-based implementation.
+//! I3C master driver (AST1060).
 //!
 //! Sources of truth:
 //! - `aspeed-data/data/registers/i3c_v1.yaml`        (DWC I3C per-channel)

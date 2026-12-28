@@ -134,7 +134,7 @@ pub fn set_primary_ep(load_addr: usize) {
     scu.write64(CPU_SMP_EP0, ep_arm);
 }
 
-/// Set U-Boot SMP entry point (EP0) for vendor TF-A handoff.
+/// Set the entry point of BL33 (EP0), to which TF-A hands over.
 pub fn set_uboot_ep(uboot_load_addr: usize) {
     set_primary_ep(uboot_load_addr);
 }
@@ -183,8 +183,8 @@ pub fn enable_dram_access(dram_size_bytes: u64) {
     mc.write32(DRAMC_MPU_PROTECT_LOCK_SET_OFF, 1);
 }
 
-/// Configure MPU region 0 like the vendor SPL ATF window on 1GB DCSCM.
-pub fn enable_vendor_atf_access() {
+/// Give the CA35 access to the window of TF-A, with MPU region 0. For 1 GB of DRAM.
+pub fn allow_tfa_access() {
     let mut mc = dramc();
     let r = DRAMC_MPU_REGION0_OFF;
 
@@ -230,16 +230,16 @@ fn mpu_init_region(
     mc.write32(DRAMC_MPU_PROTECT_LOCK_SET_OFF, 1 << idx);
 }
 
-/// Configure all 6 MPU regions matching vendor Ibex DTS for AST2700 DCSCM.
+/// Configure the six MPU regions of the AST2700 DC-SCM.
 ///
 /// Region layout (DRAM-relative addresses, shifted >>4 in registers):
 /// - 0: ca35_s  — ATF+OP-TEE (CA35 S_RW, SLIM RW)
 /// - 1: ssp     — SSP code/data (SSP_INST RO, SSP_DATA RW, SLIM RW)
 /// - 2: tsp     — TSP code/data (TSP_INST RO, TSP_DATA RW, SLIM RW)
 /// - 3: share_1 — IPC SSP<->OP-TEE (SSP_DATA RO, CA35 S_RW)
-/// - 4: share_2 — IPC SSP<->Linux (SSP_DATA RO, CA35 NS_RW)
+/// - 4: share_2 — IPC SSP<->operating system (SSP_DATA RO, CA35 NS_RW)
 /// - 5: vb      — Video BIOS (E2M RO, E2M1 RO)
-pub fn enable_vendor_mpu_regions() {
+pub fn configure_mpu_regions() {
     log::info!("CA35 MPU region setup start");
 
     let mut mc = dramc();
@@ -400,8 +400,8 @@ pub fn init_ufs_axi_path() {
     log::info!("UFS AXI path init complete");
 }
 
-/// Release additional fabric/display/storage gates that vendor SPL leaves active.
-pub fn init_vendor_runtime_fabric() {
+/// Start the clocks of the display and the eMMC and release their resets.
+pub fn release_display_and_storage() {
     log::info!("runtime fabric init start");
 
     let mut scu = scu0();
@@ -425,7 +425,7 @@ pub fn release_vlink_reset() {
 /// Release CA35 cores from reset.
 ///
 /// Preconditions:
-/// - ATF/U-Boot loaded into DRAM
+/// - TF-A and BL33 loaded into DRAM
 /// - RVBAR programmed via `set_rvbar()` or SMP EP via `set_uboot_ep()`
 /// - DRAM MPU configured via `enable_dram_access()`
 /// - SLI and DRAM fully initialised
@@ -457,7 +457,7 @@ pub fn start(atf_load_addr: usize, dram_size_bytes: u64) {
     release();
 }
 
-/// Full vendor TF-A bringup: configure BL31 reset vector and BL33 entry.
+/// Start TF-A: configure the BL31 reset vector and the BL33 entry.
 pub fn start_atf_bl33(atf_load_addr: usize, bl33_load_addr: usize, dram_size_bytes: u64) {
     set_rvbar(atf_load_addr);
     set_primary_ep(bl33_load_addr);

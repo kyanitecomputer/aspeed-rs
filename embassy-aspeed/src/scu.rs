@@ -20,6 +20,7 @@
 //!   [15:8]  = EFUSE device   (0x00 = AST2750, 0x01 = AST2700, 0x02 = AST2720)
 
 use crate::pac;
+use crate::pac::scu1_ast2700_v1::DdrTypeStrap;
 use crate::pac::sdrammc_ast2700_v1::DdrType;
 
 // ── Silicon revision ──────────────────────────────────────────────────────────
@@ -75,16 +76,12 @@ pub fn silicon_rev() -> (DeviceId, HwRev) {
 /// Read the DDR type from the hardware strap.
 ///
 /// Strap pin: GPIOG0.
-/// 0 = DDR5, 1 = DDR4 (PAC renders 1-bit enum field as bool).
 ///
 /// Returns a `DdrType` for use with SDRAMMC.MAIN_CONF.DDR_TYPE.
 pub fn ddr_type_strap() -> DdrType {
-    // HWSTRAP1.DDR_TYPE: bool — false=DDR5, true=DDR4
-    // (scu1_ast2700_v1.yaml DdrTypeStrap: DDR5=0, DDR4=1)
-    if pac::SCU1.HWSTRAP1().read().DDR_TYPE() {
-        DdrType::DDR4
-    } else {
-        DdrType::DDR5
+    match pac::SCU1.HWSTRAP1().read().DDR_TYPE() {
+        DdrTypeStrap::DDR4 => DdrType::DDR4,
+        DdrTypeStrap::DDR5 => DdrType::DDR5,
     }
 }
 

@@ -11,7 +11,7 @@ mod tables;
 use aspeed_mmio::poll_until;
 use config::DramConfig;
 use pac::sdrammc_ast2700_v1 as regs;
-use pac::sdrammc_ast2700_v1::DdrType;
+use pac::sdrammc_ast2700_v1::{BistMode, BistPattern, DdrType, DramSize};
 
 use crate::pac;
 use crate::prebuilt::PrebuiltTable;
@@ -25,30 +25,21 @@ const UNLOCK_KEY: u32 = 0x1688_A8A8;
 const LOCK_KEY: u32 = 0;
 
 const SW_RESET_KEY: u32 = 0xAEED_F123;
-/// SDRAM controller in the first reset mask of the watchdog.
-const SW_RESET_DRAMC: u32 = 1 << 1;
 
 /// Polls before a step counts as failed. The training takes seconds.
 const POLL_LIMIT: u32 = 1_000_000_000;
 const ATTEMPTS: u32 = 5;
 
-/// Bit 5 of `MAIN_CONF` is always set.
-const MAIN_CONF: u32 = 1 << 5;
-/// Size index of 8 GiB. The training has to reach every address bit, so it runs
-/// with the largest size whatever is fitted.
-const SIZE_MAX: u32 = 5;
-
-/// Bit 15 holds back the refresh until the mode registers are set.
-const REFRESH_HOLD: u32 = 1 << 15;
-const REFRESH_CTRL: u32 = 0x40B4_0200 | REFRESH_HOLD;
-const ZQ_CTRL: u32 = 0x42AA_1800;
+/// The training has to reach every address bit, so it runs with the largest size
+/// whatever is fitted.
+const SIZE_MAX: DramSize = DramSize::GB8;
 
 /// Start of the DRAM in the address space of the BootMCU.
 const DRAM_START: usize = 0x8000_0000;
 /// Window of 1 GiB whose place in the DRAM `MCU0_CTRL.MAP1` selects.
 const DRAM_WINDOW: usize = 0xC000_0000;
 
-/// Told to the VGA in its scratch registers.
+/// Told to the VGA in its handshake registers.
 const DRAM_READY: u32 = 1 << 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,42 +85,50 @@ fn relock_mpll() {
 /// Reset the controller, and nothing else, with watchdog 0.
 fn reset_controller() {
     let wdt = pac::WDT0;
-    for i in 0..5 {
-        let mask = if i == 0 { SW_RESET_DRAMC } else { 0 };
-        wdt.SW_RESET_MASK(i)
-            .write_value(pac::wdt_ast2700_v1::MASK(mask));
-    }
+    wdt.SW_RESET_MASK1().write(|w| w.set_SDRAM(true));
+    wdt.SW_RESET_MASK2().write(|_| {});
+    wdt.SW_RESET_MASK3().write(|_| {});
+    wdt.SW_RESET_MASK4().write(|_| {});
+    wdt.SW_RESET_MASK5().write(|_| {});
     wdt.SW_RESET_CTRL()
-        .write_value(pac::wdt_ast2700_v1::SW_RESET_CTRL(SW_RESET_KEY));
+        .write_value(pac::wdt_ast2700_v1::WDT_SW_RESET_CTRL(SW_RESET_KEY));
     delay_us(1000);
 }
 
 fn configure_controller(config: &DramConfig) {
     SDRAMMC.INTR_MASK().write_value(regs::INTR(u32::MAX));
 
-    let mut main = regs::MAIN_CONF(MAIN_CONF | SIZE_MAX << 2);
-    main.set_DDR_TYPE(config.ddr_type == DdrType::DDR5);
-    SDRAMMC.MAIN_CONF().write_value(main);
+    SDRAMMC.MAIN_CONF().write(|w| {
+        w.set_PAGE_MATCH_EN(true);
+        w.set_DRAM_SIZE(SIZE_MAX);
+        w.set_DDR_TYPE(config.ddr_type);
+    });
 
-    let [ac1, ac2, ac3, ac4, ac5, ac6, ac7] = config.ac_timing;
-    SDRAMMC.AC_TIMING1().write_value(ac1);
-    SDRAMMC.AC_TIMING2().write_value(ac2);
-    SDRAMMC.AC_TIMING3().write_value(ac3);
-    SDRAMMC.AC_TIMING4().write_value(ac4);
-    SDRAMMC.AC_TIMING5().write_value(ac5);
-    SDRAMMC.AC_TIMING6().write_value(ac6);
-    SDRAMMC.AC_TIMING7().write_value(ac7);
+    SDRAMMC.AC_TIMING1().write_value(config.ac_timing1);
+    SDRAMMC.AC_TIMING2().write_value(config.ac_timing2);
+    SDRAMMC.AC_TIMING3().write_value(config.ac_timing3);
+    SDRAMMC.AC_TIMING4().write_value(config.ac_timing4);
+    SDRAMMC.AC_TIMING5().write_value(config.ac_timing5);
+    SDRAMMC.AC_TIMING6().write_value(config.ac_timing6);
+    SDRAMMC.AC_TIMING7().write_value(config.ac_timing7);
     SDRAMMC.DFI_TIMING().write_value(config.dfi_timing);
-    SDRAMMC.DFI_CONF().write_value(0);
-    SDRAMMC.DFI_MSG().write_value(0);
+    SDRAMMC.DFI_CONF().write(|_| {});
+    SDRAMMC.DFI_MSG().write(|_| {});
 
-    SDRAMMC
-        .REFRESH_CTRL()
-        .write_value(regs::REFRESH_CTRL(REFRESH_CTRL));
+    // The refresh stays off until the mode registers are set.
+    SDRAMMC.REFRESH_CTRL().write(|w| {
+        w.set_FLEX_PERIOD(0x40);
+        w.set_TREFI(0xB4);
+        w.set_REFRESH_DIS(true);
+        w.set_FLEX_THRESHOLD(8);
+    });
     if config.has_refresh_management {
-        SDRAMMC.REFRESH_MGMT().write_value(0);
+        SDRAMMC.REFRESH_MGMT().write(|_| {});
     }
-    SDRAMMC.ZQ_CTRL().write_value(regs::ZQ_CTRL(ZQ_CTRL));
+    SDRAMMC.ZQ_CTRL().write(|w| {
+        w.set_PERIOD(0x42AA);
+        w.set_LATCH_TIME(0x18);
+    });
     SDRAMMC.ARB_CTRL().write_value(regs::ARB_CTRL(0));
 }
 
@@ -149,7 +148,7 @@ fn power_on_phy() {
 /// Connect the controller to the trained PHY and wake the DRAM up.
 fn enter_mission_mode() -> Result<(), DramError> {
     SDRAMMC.INTR_MASK().write_value(regs::INTR(u32::MAX));
-    SDRAMMC.DFI_CONF().write_value(0);
+    SDRAMMC.DFI_CONF().write(|_| {});
 
     SDRAMMC.MAIN_CTRL().modify(|w| w.set_INIT_TRIGGER(true));
     wait_for_interrupt(regs::INTR::DDRPHY_INIT_DONE, DramError::PhyInitTimeout)?;
@@ -164,15 +163,27 @@ fn enter_mission_mode() -> Result<(), DramError> {
 }
 
 fn write_mode_registers(values: [u16; 8]) {
-    let [mr0, mr1, mr2, mr3, mr4, mr5, mr6, mr7] = values.map(u32::from);
-    SDRAMMC.MR0_1().write_value(mr1 << 16 | mr0);
-    SDRAMMC.MR2_3().write_value(mr3 << 16 | mr2);
-    SDRAMMC.MR4_5().write_value(mr5 << 16 | mr4);
-    SDRAMMC.MR6_7().write_value(mr7 << 16 | mr6);
+    let [mr0, mr1, mr2, mr3, mr4, mr5, mr6, mr7] = values;
+    SDRAMMC.MR0_1().write(|w| {
+        w.set_MR1(mr1);
+        w.set_MR0(mr0);
+    });
+    SDRAMMC.MR2_3().write(|w| {
+        w.set_MR3(mr3);
+        w.set_MR2(mr2);
+    });
+    SDRAMMC.MR4_5().write(|w| {
+        w.set_MR5(mr5);
+        w.set_MR4(mr4);
+    });
+    SDRAMMC.MR6_7().write(|w| {
+        w.set_MR7(mr7);
+        w.set_MR6(mr6);
+    });
 
     // DDR4 wants the mode registers in this order.
     for register in [3, 6, 5, 4, 2, 1, 0] {
-        SDRAMMC.MR_WR_OPCODE().write_value(0);
+        SDRAMMC.MR_WR_OPCODE().write(|w| w.set_VALUE(0));
         SDRAMMC.MR_CTRL().write(|w| {
             w.set_MR_ADDR(register);
             w.set_CMD_WR(true);
@@ -185,18 +196,18 @@ fn write_mode_registers(values: [u16; 8]) {
     }
 }
 
-/// Let the controller test the first 64 KiB: writes and reads in turns, checked
-/// by CRC.
+/// Let the controller test the first MiB: writes and reads in turns, checked by
+/// CRC.
 fn self_test() -> Result<(), DramError> {
     let mut conf = regs::BIST_CONF(0);
     SDRAMMC.BIST_CONF().write_value(conf);
     conf.set_ENABLE(true);
-    conf.set_BMODE(3);
-    conf.set_PATTERN_MODE(3);
+    conf.set_BMODE(BistMode::RW_SWITCH);
+    conf.set_PATTERN_MODE(BistPattern::CRC16);
     SDRAMMC.BIST_CONF().write_value(conf);
-    SDRAMMC.BIST_ADDR().write_value(0);
-    SDRAMMC.BIST_SIZE().write_value(0x1_0000);
-    SDRAMMC.BIST_PATTERN().write_value(0x89AB_CDEF);
+    SDRAMMC.BIST_ADDR().write(|w| w.set_ADDR(0));
+    SDRAMMC.BIST_SIZE().write(|w| w.set_SIZE(0x100));
+    SDRAMMC.BIST_PATTERN().write(|w| w.set_VALUE(0x89AB_CDEF));
     conf.set_START(true);
     SDRAMMC.BIST_CONF().write_value(conf);
 
@@ -211,7 +222,7 @@ fn self_test() -> Result<(), DramError> {
 /// One attempt, from the reset to the self-test.
 fn start(config: &DramConfig, prebuilts: &PrebuiltTable) -> Result<(), DramError> {
     reset_controller();
-    SDRAMMC.PROTECT().write_value(UNLOCK_KEY);
+    SDRAMMC.PROTECT().write(|w| w.set_KEY(UNLOCK_KEY));
     configure_controller(config);
     power_on_phy();
 
@@ -226,7 +237,7 @@ fn start(config: &DramConfig, prebuilts: &PrebuiltTable) -> Result<(), DramError
     if let Some(values) = config.mode_registers {
         write_mode_registers(values);
     }
-    SDRAMMC.REFRESH_CTRL().modify(|w| w.0 &= !REFRESH_HOLD);
+    SDRAMMC.REFRESH_CTRL().modify(|w| w.set_REFRESH_DIS(false));
     self_test()
 }
 
@@ -264,20 +275,21 @@ fn detect_size(config: &DramConfig) {
         .into_iter()
         .enumerate()
         .find(|&(i, (_, map1))| window_wraps(map1, 0xDEAD_BEEF >> (4 * i)));
-    let size = too_large.map_or(SIZE_MAX as usize, |(_, (size, _))| size - 1);
+    let size = too_large.map_or(SIZE_MAX.to_bits() as usize, |(_, (size, _))| size - 1);
 
     SDRAMMC
         .MAIN_CONF()
-        .modify(|w| w.0 = w.0 & !(0x7 << 2) | (size as u32) << 2);
+        .modify(|w| w.set_DRAM_SIZE(DramSize::from_bits(size as u8)));
     SDRAMMC
         .AC_TIMING5()
-        .modify(|w| *w = *w & !0x3FF | config.refresh_time[size]);
+        .modify(|w| w.set_TRFC(config.refresh_time[size]));
 }
 
 /// Give the ports of the controller their priorities.
 fn configure_ports() {
-    /// QoS on, urgent requests on, urgent after 8 clocks.
-    const PORT_CFG: u32 = 1 << 2 | 1 << 3 | 8 << 4;
+    /// Take the QoS of reads and writes from the tables. Reads above level 8 go
+    /// to the high priority queue.
+    const READ_QOS_LEVEL: u8 = 8;
     /// Port, write priorities, read priorities. Four bits per level.
     const PRIORITIES: [(usize, Option<u32>, u32); 4] = [
         (4, Some(0xA000), 0x9000),
@@ -288,10 +300,14 @@ fn configure_ports() {
 
     for (port, write, read) in PRIORITIES {
         if let Some(write) = write {
-            SDRAMMC.PORT_WRITE_QOS(port).write_value(write);
+            SDRAMMC.PORT_WRITE_QOS(port).write(|w| w.set_VALUE(write));
         }
-        SDRAMMC.PORT_READ_QOS(port).write_value(read);
-        SDRAMMC.PORT_CFG(port).write_value(PORT_CFG);
+        SDRAMMC.PORT_READ_QOS(port).write(|w| w.set_VALUE(read));
+        SDRAMMC.PORT_CFG(port).write(|w| {
+            w.set_RD_QOS_MAP(true);
+            w.set_WR_QOS_MAP(true);
+            w.set_RD_QOS_LEVEL(READ_QOS_LEVEL);
+        });
     }
 }
 
@@ -315,7 +331,13 @@ pub fn init() -> Result<(), DramError> {
     pac::SCU0.CLKGATE1_CLR().write(|w| w.set_DDRPHY(true));
 
     let wdt = pac::WDT0;
-    let reset_masks: [_; 5] = core::array::from_fn(|i| wdt.SW_RESET_MASK(i).read());
+    let reset_masks = (
+        wdt.SW_RESET_MASK1().read(),
+        wdt.SW_RESET_MASK2().read(),
+        wdt.SW_RESET_MASK3().read(),
+        wdt.SW_RESET_MASK4().read(),
+        wdt.SW_RESET_MASK5().read(),
+    );
     let mut result = Err(DramError::BistFail);
     for attempt in 1..=ATTEMPTS {
         log::info!("DRAM training attempt {}", attempt);
@@ -325,9 +347,11 @@ pub fn init() -> Result<(), DramError> {
             Err(error) => log::warn!("DRAM attempt {} failed: {:?}", attempt, error),
         }
     }
-    for (i, mask) in reset_masks.into_iter().enumerate() {
-        wdt.SW_RESET_MASK(i).write_value(mask);
-    }
+    wdt.SW_RESET_MASK1().write_value(reset_masks.0);
+    wdt.SW_RESET_MASK2().write_value(reset_masks.1);
+    wdt.SW_RESET_MASK3().write_value(reset_masks.2);
+    wdt.SW_RESET_MASK4().write_value(reset_masks.3);
+    wdt.SW_RESET_MASK5().write_value(reset_masks.4);
     if let Err(error) = result {
         log::error!("DRAM controller init failed: {:?}", error);
         return Err(error);
@@ -335,10 +359,10 @@ pub fn init() -> Result<(), DramError> {
 
     detect_size(config);
     configure_ports();
-    SDRAMMC.PROTECT().write_value(LOCK_KEY);
+    SDRAMMC.PROTECT().write(|w| w.set_KEY(LOCK_KEY));
 
     for scratch in [pac::SCU0.VGA0_HANDSHAKE(0), pac::SCU0.VGA1_HANDSHAKE(0)] {
-        scratch.modify(|w| *w |= DRAM_READY);
+        scratch.modify(|w| w.set_VALUE(w.VALUE() | DRAM_READY));
     }
 
     log::info!("DRAM controller init complete");

@@ -1,10 +1,60 @@
-//! Microsecond delays from timer 3 of the AST2400/AST2500 timer
-//! controller.
+//! Microsecond delays from timer 3 of the timer controller.
 
-use aspeed_pac as pac;
+/// The registers of timer 3.
+#[cfg(not(feature = "ast2600"))]
+mod t3 {
+    use aspeed_pac as pac;
 
-/// Timer 3 at index 2 of the per-timer register arrays.
-const T3: usize = 2;
+    /// Index in the per-timer register arrays.
+    const T3: usize = 2;
+
+    pub fn count() -> u32 {
+        pac::TIMER.STATUS(T3).read().VALUE()
+    }
+
+    pub fn start(from: u32) {
+        pac::TIMER.RELOAD(T3).write(|w| w.set_VALUE(from));
+        pac::TIMER.CTRL().modify(|w| {
+            w.set_T3_EN(true);
+            w.set_T3_CLK_SEL(true);
+        });
+    }
+
+    pub fn stop() {
+        pac::TIMER.CTRL().modify(|w| {
+            w.set_T3_EN(false);
+            w.set_T3_CLK_SEL(false);
+        });
+    }
+}
+
+/// The registers of timer 3. Control bits have one register to set and one
+/// to clear them.
+#[cfg(feature = "ast2600")]
+mod t3 {
+    use aspeed_pac as pac;
+
+    pub fn count() -> u32 {
+        pac::TIMER.T3_STATUS().read().0
+    }
+
+    pub fn start(from: u32) {
+        pac::TIMER
+            .T3_RELOAD()
+            .write_value(pac::timer_ast2600_v1::TIMER_VALUE32(from));
+        pac::TIMER.CTRL().write(|w| {
+            w.set_T3_EN(true);
+            w.set_T3_CLK_SEL(true);
+        });
+    }
+
+    pub fn stop() {
+        pac::TIMER.CTRL_CLR().write(|w| {
+            w.set_T3_EN(true);
+            w.set_T3_CLK_SEL(true);
+        });
+    }
+}
 
 /// Timer 3 free-running down from `u32::MAX` on the 1 MHz clock.
 ///
@@ -15,17 +65,13 @@ pub struct Delay(());
 impl Delay {
     /// Start timer 3.
     pub fn new() -> Self {
-        pac::TIMER.RELOAD(T3).write(|w| w.set_VALUE(u32::MAX));
-        pac::TIMER.CTRL().modify(|w| {
-            w.set_T3_EN(true);
-            w.set_T3_CLK_SEL(true);
-        });
+        t3::start(u32::MAX);
         Delay(())
     }
 
     /// Current counter value; it counts down by one per microsecond.
     pub fn now(&self) -> u32 {
-        pac::TIMER.STATUS(T3).read().VALUE()
+        t3::count()
     }
 
     /// Microseconds elapsed since `start`, a value of [`Delay::now`].
@@ -51,9 +97,6 @@ impl Default for Delay {
 
 impl Drop for Delay {
     fn drop(&mut self) {
-        pac::TIMER.CTRL().modify(|w| {
-            w.set_T3_EN(false);
-            w.set_T3_CLK_SEL(false);
-        });
+        t3::stop();
     }
 }

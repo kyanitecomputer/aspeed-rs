@@ -23,7 +23,7 @@ const (
 
 	// aspeedDataCommit is the aspeed-data that the crates are built against
 	// unless --aspeed-data names another one.
-	aspeedDataCommit = "f881d5e09efa02a9f39a667e878cc9415dbbd7e1" // main
+	aspeedDataCommit = "9829809401ac26df23a0d95e0347b16fd047eeaa" // main
 )
 
 // chipTargets lists every (feature, triple) that embassy-aspeed must compile for.
@@ -132,7 +132,7 @@ func (m *AspeedRs) Clippy(
 }
 
 // Test runs host-side unit tests for x86_64: embassy-aspeed without a chip
-// feature, aspeed-hal with its pure AST2500 logic.
+// feature, aspeed-hal once for each chip.
 func (m *AspeedRs) Test(
 	ctx context.Context,
 	// +defaultPath="."
@@ -140,18 +140,20 @@ func (m *AspeedRs) Test(
 	// +optional
 	aspeedData *dagger.Directory,
 ) error {
-	_, err := m.hostContainer(src, aspeedData).
+	ctr := m.hostContainer(src, aspeedData).
 		WithExec([]string{
 			"cargo", "test", "-p", "embassy-aspeed",
 			"--lib",
 			"--target", "x86_64-unknown-linux-gnu",
-		}).
-		WithExec([]string{
+		})
+	for _, chip := range []string{"ast2400", "ast2500", "ast2600"} {
+		ctr = ctr.WithExec([]string{
 			"cargo", "test", "-p", "aspeed-hal",
-			"--features", "ast2500",
+			"--features", chip,
 			"--target", "x86_64-unknown-linux-gnu",
-		}).
-		Sync(ctx)
+		})
+	}
+	_, err := ctr.Sync(ctx)
 	return err
 }
 

@@ -198,8 +198,8 @@ pub struct Dram {
     pub capacity_bytes: u32,
     /// Graphics carve-out at the top of DRAM; 0 without graphics.
     pub vga_bytes: u32,
-    /// Bytes at [`DRAM_BASE`] the payload may use: the ECC range, or the
-    /// capacity below the carve-out.
+    /// Bytes at [`DRAM_BASE`] the payload may use: the ECC range, also when an
+    /// earlier boot set it, or the capacity below the carve-out.
     pub usable_bytes: u32,
     pub ddr2: bool,
     /// `None` when SCU40 showed DRAM already initialised.
@@ -269,7 +269,9 @@ pub fn init(cfg: &DramConfig, mut on_event: impl FnMut(Event)) -> Result<Dram, E
     let below_vga = capacity_bytes - vga_bytes;
     let usable_bytes = match cfg.ecc_bytes {
         Some(bytes) if ecc_fits(bytes, below_vga) => {
-            if training.is_some() {
+            // The ECC initialisation writes every word of the range: keep what
+            // a controller that still runs ECC over it has.
+            if training.is_some() || !ecc_active(bytes) {
                 enable_ecc(bytes);
             }
             bytes
@@ -278,6 +280,9 @@ pub fn init(cfg: &DramConfig, mut on_event: impl FnMut(Event)) -> Result<Dram, E
             lock();
             return Err(Error::EccRange);
         }
+        // A controller that kept running keeps its ECC, whose codes lie above
+        // the range.
+        None if pac::SDMC.CONFIG().read().ECC_EN() => ecc_bytes(pac::SDMC.ECC_RANGE().read().0),
         None => below_vga,
     };
     lock();
@@ -313,9 +318,27 @@ const fn ecc_fits(bytes: u32, room: u32) -> bool {
     bytes != 0 && bytes.is_multiple_of(1 << 20) && bytes as u64 + bytes as u64 / 8 <= room as u64
 }
 
+/// MCR54 value protecting `[0, bytes)`: the field in bits 28:20 holds the
+/// last MiB of the range.
+const fn ecc_range(bytes: u32) -> u32 {
+    (bytes - (1 << 20)) & 0x1FF0_0000
+}
+
+/// Bytes that the MCR54 value `range` protects, the inverse of [`ecc_range`].
+const fn ecc_bytes(range: u32) -> u32 {
+    (range & 0x1FF0_0000) + (1 << 20)
+}
+
+/// Whether the controller already runs ECC over `[DRAM_BASE, DRAM_BASE +
+/// bytes)`.
+fn ecc_active(bytes: u32) -> bool {
+    let sdmc = pac::SDMC;
+    sdmc.CONFIG().read().ECC_EN() && ecc_bytes(sdmc.ECC_RANGE().read().0) == bytes
+}
+
 fn unlock() {
     let sdmc = pac::SDMC;
-    for _ in 0..1000 {
+    loop {
         sdmc.PROTECT().write(|w| w.set_KEY(UNLOCK_KEY));
         if sdmc.PROTECT().read().KEY() == 1 {
             break;
@@ -431,7 +454,8 @@ fn setup(cfg: &DramConfig, rate: &Rate, ddr2: bool, latency: u8, delay: &Delay) 
         .write_value(regs::SDMC_REQ_MASK(0x0092_040F));
     set_delay_ctrl(0x4000_A120);
     set_delay_ctrl(0x0000_0120);
-    sdmc.PAGE_MISS_MASK().write_value(regs::SDMC_REQ_MASK(0));
+    sdmc.PAGE_MISS_MASK()
+        .write_value(regs::SDMC_PAGE_MISS_MASK(0));
     sdmc.MAX_GRANT(0).write_value(value(0xFF44_4444));
     for n in 1..4 {
         sdmc.MAX_GRANT(n).write_value(value(0x2222_2222));
@@ -443,9 +467,9 @@ fn setup(cfg: &DramConfig, rate: &Rate, ddr2: bool, latency: u8, delay: &Delay) 
     sdmc.TEST_CTRL().write_value(regs::SDMC_TEST_CTRL(0));
     sdmc.TEST_ADDR().write_value(value(0));
     sdmc.TEST_INIT_VAL().write_value(value(0));
-    sdmc.DQ_DELAY_LO().write_value(regs::SDMC_DQ_DELAY(0));
+    sdmc.DQ_DELAY_LO().write_value(regs::SDMC_DQ_DELAY_LO(0));
     sdmc.DQ_DELAY_HI()
-        .write_value(regs::SDMC_DQ_DELAY(0x00FF_FFFF));
+        .write_value(regs::SDMC_DQ_DELAY_HI(0x00FF_FFFF));
     sdmc.DQ_DELAY_RING().write_value(value(rate.dq_ring));
     sdmc.DQSI_PHASE().write_value(value(rate.dqsi_ring));
     delay.delay_us(10);
@@ -692,12 +716,15 @@ fn scan_patterns(tries: u32) -> bool {
     })
 }
 
-/// Run `cmd` and return the DQ bits that failed on either edge.
+/// Run `cmd` and return the DQ bits that failed on either edge: all of them
+/// if the engine does not finish.
 fn dq_fails(cmd: u32, polls: u32) -> u16 {
     let test = pac::SDMC.TEST_CTRL();
     test.write_value(regs::SDMC_TEST_CTRL(0));
     test.write_value(regs::SDMC_TEST_CTRL(cmd));
-    let _ = poll_until(|| test.read(), |v| v.DONE(), polls);
+    if poll_until(|| test.read(), |v| v.DONE(), polls).is_err() {
+        return 0xFFFF;
+    }
     cal::fold_dq_fails(pac::SDMC.TEST_FAIL_DQ().read().0)
 }
 
@@ -794,8 +821,9 @@ fn calibrate_input(delay: &Delay, log: &mut Log<impl FnMut(Event)>) -> Result<()
     Ok(())
 }
 
-/// Scan DLL2 at every DQ input delay and both DQS latch phases over 1 KiB,
-/// then set the best delay and phase, DLL2 back at 0 and refresh on.
+/// Scan DLL2 at the DQ input delays from 1 on and both DQS latch phases over
+/// 1 KiB, then set the best delay and phase, DLL2 back at 0 and refresh on.
+/// The delay after one without a pass is skipped on purpose.
 fn choose_input_delay(delay: &Delay) -> Option<InputDelay> {
     modify_delay_ctrl(|v| v & 0xFFFF);
     set_test_length(0x3FF);
@@ -885,8 +913,8 @@ fn fine_tune() -> Result<Event, TrainError> {
         return Err(TrainError::DqBits { valid });
     };
     let sdmc = pac::SDMC;
-    sdmc.DQ_DELAY_LO().write_value(regs::SDMC_DQ_DELAY(dql));
-    sdmc.DQ_DELAY_HI().write_value(regs::SDMC_DQ_DELAY(dqh));
+    sdmc.DQ_DELAY_LO().write_value(regs::SDMC_DQ_DELAY_LO(dql));
+    sdmc.DQ_DELAY_HI().write_value(regs::SDMC_DQ_DELAY_HI(dqh));
     Ok(Event::FineTune { gold, dql, dqh })
 }
 
@@ -1005,12 +1033,14 @@ fn enable_ecc(bytes: u32) {
     let sdmc = pac::SDMC;
     unlock();
     sdmc.CONFIG().modify(|w| w.set_ECC_EN(true));
-    sdmc.ECC_RANGE().write_value(value(bytes & !0xF_FFFF));
+    sdmc.ECC_RANGE().write_value(value(ecc_range(bytes)));
     sdmc.TEST_INIT_VAL().write_value(value(0));
     sdmc.TEST_ADDR().write_value(value(0));
     sdmc.TEST_CTRL()
         .write_value(regs::SDMC_TEST_CTRL(0x0000_0221));
-    let _ = poll_until(|| sdmc.TEST_CTRL().read(), |v| v.DONE(), u32::MAX);
+    while !sdmc.TEST_CTRL().read().DONE() {
+        core::hint::spin_loop();
+    }
     sdmc.TEST_CTRL().write_value(regs::SDMC_TEST_CTRL(0));
     sdmc.INT_CTRL().write(|w| w.set_CLEAR(true));
     sdmc.INT_CTRL().write(|_| {});
@@ -1028,6 +1058,14 @@ mod tests {
         assert!(!ecc_fits(120 << 20, 128 << 20));
         assert!(!ecc_fits((80 << 20) + 4096, 128 << 20));
         assert!(!ecc_fits(0, 128 << 20));
+    }
+
+    #[test]
+    fn the_ecc_range_names_the_last_protected_mib() {
+        assert_eq!(ecc_range(80 << 20), 79 << 20);
+        for mib in [1, 80, 112, 512] {
+            assert_eq!(ecc_bytes(ecc_range(mib << 20)), mib << 20);
+        }
     }
 
     #[test]

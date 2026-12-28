@@ -9,14 +9,14 @@ pub use crate::fmc::{Ce0Read, Error};
 const HPLL_DEFAULT_MHZ: [[u64; 4]; 2] = [[384, 360, 336, 408], [400, 375, 350, 425]];
 
 /// H-PLL output in Hz: the strap default unless SCU24 selects its own
-/// parameters, CLKIN when bypassed. The PLL reference is 25 MHz with a
+/// parameters, of which the bypass is one. The PLL reference is 25 MHz with a
 /// 25 MHz CLKIN and 24 MHz otherwise (a 48 MHz CLKIN is halved).
 fn hpll_hz(clkin_25mhz: bool, strap_default: u8, pll: pac::scu_ast2400_v1::SCU_HPLL) -> u64 {
     let reference: u64 = if clkin_25mhz { 25_000_000 } else { 24_000_000 };
-    if pll.BYPASS() {
-        reference
-    } else if !pll.PARAM_SEL() {
+    if !pll.PARAM_SEL() {
         HPLL_DEFAULT_MHZ[usize::from(clkin_25mhz)][usize::from(strap_default & 3)] * 1_000_000
+    } else if pll.BYPASS() {
+        reference
     } else {
         reference * (2 - u64::from(pll.OD())) * (u64::from(pll.NUM()) + 2)
             / (u64::from(pll.DENUM()) + 1)
@@ -73,8 +73,10 @@ mod tests {
         // OD 1 halves it.
         let pll = SCU_HPLL(1 << 18 | 30 << 5 | 1 << 4 | 1);
         assert_eq!(hpll_hz(false, 0, pll), 384_000_000);
-        let bypass = SCU_HPLL(1 << 17);
+        let bypass = SCU_HPLL(1 << 18 | 1 << 17);
         assert_eq!(hpll_hz(true, 0, bypass), 25_000_000);
+        // Without PARAM_SEL the bypass bit has no effect.
+        assert_eq!(hpll_hz(false, 0, SCU_HPLL(1 << 17)), 384_000_000);
     }
 
     #[test]

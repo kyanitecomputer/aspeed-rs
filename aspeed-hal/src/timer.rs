@@ -8,7 +8,8 @@ const T3: usize = 2;
 
 /// Timer 3 free-running down from `u32::MAX` on the 1 MHz clock.
 ///
-/// Owns timer 3 and stops it on drop, so a payload finds it quiet.
+/// Owns timer 3 and stops it on drop, so a payload finds it quiet. Keep one
+/// at a time: dropping a second one stops the counter of the first.
 pub struct Delay(());
 
 impl Delay {
@@ -34,6 +35,7 @@ impl Delay {
 
     /// Busy-wait for at least `us` microseconds.
     pub fn delay_us(&self, us: u32) {
+        let us = us.min(u32::MAX - 1);
         let start = self.now();
         while self.elapsed_us(start) <= us {
             core::hint::spin_loop();

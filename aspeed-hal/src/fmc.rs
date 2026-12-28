@@ -6,8 +6,9 @@
 //! [`fast_read`] switches it to the dual output fast read (3Bh) at the
 //! fastest SPI clock up to a limit whose read delay calibrates. Each trial
 //! runs on the FMC DMA engine in checksum calibration mode, which carries its
-//! own clock and delay: CE0 itself keeps its safe setting until a winner is
-//! found, so code executing in place from CE0 runs on throughout.
+//! own clock and delay but reads with CE0's command and IO mode. CE0 itself
+//! therefore reads with 3Bh at HCLK/16 during the calibration: code executing
+//! in place from CE0 runs on only if the flash answers 3Bh.
 
 use aspeed_pac as pac;
 #[cfg(feature = "ast2400")]
@@ -43,13 +44,12 @@ const fn delay_code(step: u8) -> u32 {
     (step / 2) as u32 | if step & 1 != 0 { 8 } else { 0 }
 }
 
-/// Smallest HCLK divisor whose SPI clock does not exceed `max_hz`.
+/// Smallest HCLK divisor whose SPI clock does not exceed `max_hz`; above 16
+/// if the controller has none.
 const fn first_divisor(hclk: u32, max_hz: u32) -> u32 {
     let div = hclk.div_ceil(if max_hz == 0 { 1 } else { max_hz });
     if div == 0 {
         1
-    } else if div > 16 {
-        16
     } else {
         div
     }
@@ -82,28 +82,34 @@ pub struct Ce0Read {
 /// Why [`fast_read`] left CE0 in normal read mode at HCLK/16.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
-    /// The calibration area reads mostly as all zeros or all ones.
+    /// The calibration area reads mostly as all zeros or all ones, or is not
+    /// word aligned.
     UniformArea,
     /// The DMA engine never finished the reference checksum.
     Dma,
-    /// No divisor up to HCLK/16 read the area correctly.
+    /// No divisor up to HCLK/16 is within the clock limit and read the area
+    /// correctly.
     NoTiming,
 }
 
 /// Switch CE0 to the dual output fast read at the fastest SPI clock up to
-/// `max_hz`, of an AHB clock of `hclk` Hz, that reads the `len` bytes at `area` (an address in the CE0
-/// window, word aligned) correctly. The reference is their checksum in
-/// normal read mode at HCLK/16, the reset setting, so a flash without the
-/// dual output read fails every trial rather than calibrating against
-/// garbage. Divisors up to 5 calibrate a read delay with one passing step
-/// either side; slower ones need a single matching checksum.
+/// `max_hz`, of an AHB clock of `hclk` Hz, that reads the `len` bytes at
+/// `area` (an address in the CE0 window, word aligned) correctly. The
+/// reference is their checksum in normal read mode at HCLK/16, the reset
+/// setting, so a flash without the dual output read fails every trial rather
+/// than calibrating against garbage. Divisors up to 5 calibrate a read delay
+/// with one passing step either side; slower ones need a single matching
+/// checksum.
+///
+/// A caller that runs from CE0 needs a flash with the 3Bh read and one dummy
+/// byte: CE0 uses that command from the first trial on.
 ///
 /// On failure CE0 is back in normal read mode at HCLK/16.
 pub fn fast_read(hclk: u32, max_hz: u32, area: u32, len: u32) -> Result<Ce0Read, Error> {
     let fmc = pac::FMC;
     let ce0 = fmc.CE_N_CTRL(0);
     ce0.write_value(regs::FMC_CE_N_CTRL(0));
-    if !varied(area, len) {
+    if !area.is_multiple_of(4) || !len.is_multiple_of(4) || !varied(area, len) {
         return Err(Error::UniformArea);
     }
     let golden = checksum(area, len, divisor_code(16), 0).ok_or(Error::Dma)?;
@@ -158,7 +164,7 @@ fn varied(area: u32, len: u32) -> bool {
 fn checksum(area: u32, len: u32, clock: u32, delay: u32) -> Option<u32> {
     let fmc = pac::FMC;
     fmc.DMA_FLASH_ADDR().write_value(regs::FMC_VALUE32(area));
-    fmc.DMA_LEN().write_value(regs::FMC_VALUE32(len));
+    fmc.DMA_LEN().write(|w| w.set_LEN(len / 4 - 1));
     fmc.DMA_CTRL()
         .write_value(regs::FMC_DMA_CTRL(DMA_CALIBRATE | clock << 4 | delay << 8));
     let done = (0..DMA_POLLS).any(|_| fmc.IRQ_CTRL().read().DMA_STATUS());
@@ -192,8 +198,9 @@ mod tests {
         assert_eq!(first_divisor(198_000_000, 100_000_000), 2);
         assert_eq!(first_divisor(198_000_000, 50_000_000), 4);
         assert_eq!(first_divisor(198_000_000, 200_000_000), 1);
-        assert_eq!(first_divisor(198_000_000, 1_000_000), 16);
-        assert_eq!(first_divisor(198_000_000, 0), 16);
+        assert_eq!(first_divisor(198_000_000, 12_375_000), 16);
+        assert!(first_divisor(198_000_000, 1_000_000) > 16);
+        assert!(first_divisor(198_000_000, 0) > 16);
     }
 
     #[test]

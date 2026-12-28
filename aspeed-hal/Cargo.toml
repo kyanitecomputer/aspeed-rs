@@ -16,4 +16,4 @@ ast2600 = ["aspeed-pac/ast2600-arm"]
 aspeed-mmio = { path = "../aspeed-mmio" }
 # A git dependency, not a path: firmware outside this workspace (fstart)
 # pins the same aspeed-data revision so both resolve to one PAC.
-aspeed-pac  = { git = "https://github.com/kyanitecomputer/aspeed-data", rev = "9829809401ac26df23a0d95e0347b16fd047eeaa", default-features = false }
+aspeed-pac  = { git = "https://github.com/kyanitecomputer/aspeed-data", rev = "a9a5b8d13406546c21c6f0a548be6f3e2c742487", default-features = false }

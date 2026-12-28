@@ -13,18 +13,8 @@
 use crate::pac;
 use aspeed_mmio::MmioBlock;
 
-const SCU0_BASE: usize = 0x12c0_2000;
 const EMMC_PIN_RELEASE: usize = 0x12c0_b00c;
-const GPIO18_PINMUX: usize = 0x12c0_2400;
 const EMMC_BASE: usize = 0x1209_0000;
-const MMC_CLK_DRIVING_REG: usize = SCU0_BASE + 0x480;
-const MMC_CMD_DRIVING_REG: usize = SCU0_BASE + 0x484;
-const MMC_DAT0_DRIVING_REG: usize = SCU0_BASE + 0x488;
-const MMC_DAT1_DRIVING_REG: usize = SCU0_BASE + 0x48c;
-const MMC_DAT2_DRIVING_REG: usize = SCU0_BASE + 0x490;
-const MMC_DAT3_DRIVING_REG: usize = SCU0_BASE + 0x494;
-const SCU0_CLKGATE1_EMMC: u32 = 1 << 27;
-const SCU0_RST1_EMMC: u32 = 1 << 17;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -158,26 +148,26 @@ impl Emmc {
     // ── Shared init helpers ───────────────────────────────────────────────
 
     fn setup_clocks_and_pins() {
-        pac::SCU0
-            .CLKGATE1_CLR()
-            .write_value(pac::scu0_ast2700_v1::CLKGATE1(SCU0_CLKGATE1_EMMC));
-        pac::SCU0
-            .RST_CLR1()
-            .write_value(pac::scu0_ast2700_v1::RST_CTRL1(SCU0_RST1_EMMC));
+        pac::SCU0.CLKGATE1_CLR().write(|w| w.set_EMMC(true));
+        pac::SCU0.RST_CLR1().write(|w| w.set_EMMC(true));
 
-        let mut scu0 = unsafe { MmioBlock::new(SCU0_BASE) };
-        scu0.write32(MMC_CLK_DRIVING_REG - SCU0_BASE, 2);
-        scu0.write32(MMC_CMD_DRIVING_REG - SCU0_BASE, 1);
-        scu0.write32(MMC_DAT0_DRIVING_REG - SCU0_BASE, 1);
-        scu0.write32(MMC_DAT1_DRIVING_REG - SCU0_BASE, 1);
-        scu0.write32(MMC_DAT2_DRIVING_REG - SCU0_BASE, 1);
-        scu0.write32(MMC_DAT3_DRIVING_REG - SCU0_BASE, 1);
+        for (n, drive) in [2, 1, 1, 1, 1, 1].into_iter().enumerate() {
+            pac::SCU0.GPIO18_IO_CTRL(n).write(|w| w.set_DRIVE(drive));
+        }
 
         let mut pin = unsafe { MmioBlock::new(EMMC_PIN_RELEASE) };
         pin.write32(0, 0);
 
-        let mut gpio = unsafe { MmioBlock::new(GPIO18_PINMUX) };
-        gpio.write32(0, 0xff);
+        pac::SCU0.PIN_CTRL1().write(|w| {
+            w.set_EMMC_CLK(true);
+            w.set_EMMC_CMD(true);
+            w.set_EMMC_DAT0(true);
+            w.set_EMMC_DAT1(true);
+            w.set_EMMC_DAT2(true);
+            w.set_EMMC_DAT3(true);
+            w.set_EMMC_CD(true);
+            w.set_EMMC_WP(true);
+        });
     }
 
     fn check_controller_present() -> Result<(), Error> {

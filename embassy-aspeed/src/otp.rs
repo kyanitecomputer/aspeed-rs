@@ -17,13 +17,12 @@
 
 use crate::pac;
 
-use pac::otp_ast2700_v1;
+use pac::otp_ast2700_v1::{OTP_CMD_CODE, OTP_RESULT};
 
 const PASSWORD: u32 = 0x349f_e38a;
-const CMD_READ: u32 = 0x23b1_e361;
-const CMD_PROG: u32 = 0x23b1_e364;
-const CMD_PROG_MULTI: u32 = 0x23b1_e365;
-const OTPSTRAP14_ADDR: u32 = 0x420 + 0x0e;
+/// Command lane of this core.
+const LANE: usize = 0;
+const OTPSTRAP14_ADDR: u16 = 0x420 + 0x0e;
 const TIMEOUT_LOOPS: u32 = 10_000;
 
 pub const ROM_START: u32 = 0x0000;
@@ -61,7 +60,7 @@ pub struct Otp {
 
 impl Otp {
     pub fn new() -> Result<Self, Error> {
-        pac::OTP.KEY().write_value(otp_ast2700_v1::KEY(PASSWORD));
+        pac::OTP.KEY().write(|w| w.set_VALUE(PASSWORD));
         let mut otp = Self { ecc_enabled: false };
         otp.ecc_enabled = otp.read_ecc_strap()?;
         Ok(otp)
@@ -83,10 +82,12 @@ impl Otp {
 
     pub fn read_word(&self, offset: u32) -> Result<u16, Error> {
         self.write_ecc_mode();
-        pac::OTP.ADDR().write_value(otp_ast2700_v1::ADDR(offset));
-        pac::OTP.CMD().write_value(otp_ast2700_v1::CMD(CMD_READ));
+        pac::OTP.ADDR(LANE).write(|w| w.set_WORD(offset as u16));
+        pac::OTP
+            .CMD(LANE)
+            .write(|w| w.set_VALUE(OTP_CMD_CODE::READ));
         self.wait_complete()?;
-        Ok(pac::OTP.RDATA().read().WORD())
+        Ok(pac::OTP.RDATA(LANE).read().WORD())
     }
 
     pub fn read_words(&self, offset: u32, out: &mut [u16]) -> Result<(), Error> {
@@ -111,9 +112,11 @@ impl Otp {
 
     pub fn program_word(&self, offset: u32, data: u16) -> Result<(), Error> {
         self.write_ecc_mode();
-        pac::OTP.ADDR().write_value(otp_ast2700_v1::ADDR(offset));
-        pac::OTP.WDATA0().write_value(data as u32);
-        pac::OTP.CMD().write_value(otp_ast2700_v1::CMD(CMD_PROG));
+        pac::OTP.ADDR(LANE).write(|w| w.set_WORD(offset as u16));
+        pac::OTP.WDATA0(LANE).write(|w| w.set_VALUE(data as u32));
+        pac::OTP
+            .CMD(LANE)
+            .write(|w| w.set_VALUE(OTP_CMD_CODE::PROGRAM));
         self.wait_complete()
     }
 
@@ -125,19 +128,19 @@ impl Otp {
             return Err(Error::InvalidLength);
         }
         self.write_ecc_mode();
-        pac::OTP.ADDR().write_value(otp_ast2700_v1::ADDR(offset));
+        pac::OTP.ADDR(LANE).write(|w| w.set_WORD(offset as u16));
         let regs = [
-            pac::OTP.WDATA0(),
-            pac::OTP.WDATA1(),
-            pac::OTP.WDATA2(),
-            pac::OTP.WDATA3(),
+            pac::OTP.WDATA0(LANE),
+            pac::OTP.WDATA1(LANE),
+            pac::OTP.WDATA2(LANE),
+            pac::OTP.WDATA3(LANE),
         ];
         for (i, pair) in data.chunks_exact(2).enumerate() {
-            regs[i].write_value(pair[0] as u32 | ((pair[1] as u32) << 16));
+            regs[i].write(|w| w.set_VALUE(pair[0] as u32 | ((pair[1] as u32) << 16)));
         }
         pac::OTP
-            .CMD()
-            .write_value(otp_ast2700_v1::CMD(CMD_PROG_MULTI));
+            .CMD(LANE)
+            .write(|w| w.set_VALUE(OTP_CMD_CODE::PROGRAM_OVER16));
         self.wait_complete()
     }
 
@@ -146,10 +149,12 @@ impl Otp {
     #[cfg(feature = "ast2700-bootmcu")]
     pub async fn read_word_async(&self, offset: u32) -> Result<u16, Error> {
         self.write_ecc_mode();
-        pac::OTP.ADDR().write_value(otp_ast2700_v1::ADDR(offset));
-        pac::OTP.CMD().write_value(otp_ast2700_v1::CMD(CMD_READ));
+        pac::OTP.ADDR(LANE).write(|w| w.set_WORD(offset as u16));
+        pac::OTP
+            .CMD(LANE)
+            .write(|w| w.set_VALUE(OTP_CMD_CODE::READ));
         self.wait_complete_async().await?;
-        Ok(pac::OTP.RDATA().read().WORD())
+        Ok(pac::OTP.RDATA(LANE).read().WORD())
     }
 
     #[cfg(feature = "ast2700-bootmcu")]
@@ -177,9 +182,11 @@ impl Otp {
     #[cfg(feature = "ast2700-bootmcu")]
     pub async fn program_word_async(&self, offset: u32, data: u16) -> Result<(), Error> {
         self.write_ecc_mode();
-        pac::OTP.ADDR().write_value(otp_ast2700_v1::ADDR(offset));
-        pac::OTP.WDATA0().write_value(data as u32);
-        pac::OTP.CMD().write_value(otp_ast2700_v1::CMD(CMD_PROG));
+        pac::OTP.ADDR(LANE).write(|w| w.set_WORD(offset as u16));
+        pac::OTP.WDATA0(LANE).write(|w| w.set_VALUE(data as u32));
+        pac::OTP
+            .CMD(LANE)
+            .write(|w| w.set_VALUE(OTP_CMD_CODE::PROGRAM));
         self.wait_complete_async().await
     }
 
@@ -192,61 +199,55 @@ impl Otp {
             return Err(Error::InvalidLength);
         }
         self.write_ecc_mode();
-        pac::OTP.ADDR().write_value(otp_ast2700_v1::ADDR(offset));
+        pac::OTP.ADDR(LANE).write(|w| w.set_WORD(offset as u16));
         let regs = [
-            pac::OTP.WDATA0(),
-            pac::OTP.WDATA1(),
-            pac::OTP.WDATA2(),
-            pac::OTP.WDATA3(),
+            pac::OTP.WDATA0(LANE),
+            pac::OTP.WDATA1(LANE),
+            pac::OTP.WDATA2(LANE),
+            pac::OTP.WDATA3(LANE),
         ];
         for (i, pair) in data.chunks_exact(2).enumerate() {
-            regs[i].write_value(pair[0] as u32 | ((pair[1] as u32) << 16));
+            regs[i].write(|w| w.set_VALUE(pair[0] as u32 | ((pair[1] as u32) << 16)));
         }
         pac::OTP
-            .CMD()
-            .write_value(otp_ast2700_v1::CMD(CMD_PROG_MULTI));
+            .CMD(LANE)
+            .write(|w| w.set_VALUE(OTP_CMD_CODE::PROGRAM_OVER16));
         self.wait_complete_async().await
     }
 
     // ── Internals ─────────────────────────────────────────────────────────
 
     fn read_ecc_strap(&self) -> Result<bool, Error> {
-        pac::OTP.ECC_EN().write_value(otp_ast2700_v1::ECC_EN(0));
+        pac::OTP.ECC_EN().write(|w| w.set_ECCBRP_EN(false));
+        pac::OTP.ADDR(LANE).write(|w| w.set_WORD(OTPSTRAP14_ADDR));
         pac::OTP
-            .ADDR()
-            .write_value(otp_ast2700_v1::ADDR(OTPSTRAP14_ADDR));
-        pac::OTP.CMD().write_value(otp_ast2700_v1::CMD(CMD_READ));
+            .CMD(LANE)
+            .write(|w| w.set_VALUE(OTP_CMD_CODE::READ));
         self.wait_complete()?;
-        Ok(pac::OTP.RDATA().read().WORD() & 1 != 0)
+        Ok(pac::OTP.RDATA(LANE).read().WORD() & 1 != 0)
     }
 
     fn write_ecc_mode(&self) {
         pac::OTP
             .ECC_EN()
-            .write_value(otp_ast2700_v1::ECC_EN(self.ecc_enabled as u32));
+            .write(|w| w.set_ECCBRP_EN(self.ecc_enabled));
     }
 
     fn wait_complete(&self) -> Result<(), Error> {
         aspeed_mmio::poll_until(
-            || pac::OTP.STATUS().read(),
+            || pac::OTP.STATUS(LANE).read(),
             |status| !status.BUSY(),
             TIMEOUT_LOOPS,
         )
         .map_err(|_| Error::Timeout)?;
 
-        let status = pac::OTP.STATUS().read();
-        let cmd_sts = status.CMD_STS();
-        if cmd_sts == 0 {
-            Ok(())
-        } else {
-            Err(Error::CommandFailed(cmd_sts as u32))
-        }
+        check_result()
     }
 
     #[cfg(feature = "ast2700-bootmcu")]
     async fn wait_complete_async(&self) -> Result<(), Error> {
         aspeed_mmio::poll_until_async(
-            || pac::OTP.STATUS().read(),
+            || pac::OTP.STATUS(LANE).read(),
             |status| !status.BUSY(),
             embassy_time::Duration::from_micros(10),
             embassy_time::Duration::from_millis(100),
@@ -254,12 +255,13 @@ impl Otp {
         .await
         .map_err(|_| Error::Timeout)?;
 
-        let status = pac::OTP.STATUS().read();
-        let cmd_sts = status.CMD_STS();
-        if cmd_sts == 0 {
-            Ok(())
-        } else {
-            Err(Error::CommandFailed(cmd_sts as u32))
-        }
+        check_result()
+    }
+}
+
+fn check_result() -> Result<(), Error> {
+    match pac::OTP.STATUS(LANE).read().RESULT() {
+        OTP_RESULT::PASS => Ok(()),
+        result => Err(Error::CommandFailed(result.to_bits() as u32)),
     }
 }

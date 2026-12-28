@@ -22,48 +22,16 @@
 //! the SCU register policy locks it so the CA35 can still derive the pixel clock.
 
 use crate::pac;
+use crate::pac::dpmcu_ast2700_v1::DPMCU_REG_CTRL;
 use crate::prebuilt::{PrebuiltTable, PrebuiltType};
 use aspeed_mmio::MmioBlock;
 
-const SCU0_BASE: usize = 0x12c0_2000;
 const DPMCU_IMEM_BASE: usize = 0x1102_0000;
-// DPMCU interrupt-control register (MCU_INTR_CTRL) and the DP handshake scratch
-// registers, addressed raw since they live outside the pac's
-// DPMCU_REG block / are plain SCU0 scratch words.
-const DPMCU_INT: usize = 0x1101_00e8;
-const SCU0_VGA0_SCRATCH1: usize = 0x12c0_2900;
-const SCU0_VGA1_SCRATCH1: usize = 0x12c0_2910;
-
-const MCU_CTRL_CONFIG: u32 = 1 << 28;
-const MCU_CTRL_IMEM_CLK_OFF: u32 = 1 << 22;
-const MCU_CTRL_IMEM_SHUT_DOWN: u32 = 1 << 20;
-const MCU_CTRL_DMEM_CLK_OFF: u32 = 1 << 18;
-const MCU_CTRL_DMEM_SHUT_DOWN: u32 = 1 << 16;
-const MCU_CTRL_CORE_SW_RST: u32 = 1 << 12;
-const MCU_CTRL_AHBM_SW_RST: u32 = 1 << 8;
-const MCU_CTRL_AHBS_SW_RST: u32 = 1 << 4;
-const MCU_CTRL_AHBS_IMEM_EN: u32 = 1 << 0;
-// MCU_INTR_CTRL EN field is bits[23:16], one per interrupt.
-const MCU_INTR_CTRL_EN: u32 = 0xff << 16;
-const SCU0_RST1_DP: u32 = 1 << 28;
-const SCU0_RST1_DPMCU: u32 = 1 << 29;
-const SCU0_CLKGATE1_DP: u32 = 1 << 18;
-
-#[inline]
-fn rd32(addr: usize) -> u32 {
-    let regs = unsafe { MmioBlock::new(addr) };
-    regs.read32(0)
-}
 
 #[inline]
 fn wr32(addr: usize, val: u32) {
     let mut regs = unsafe { MmioBlock::new(addr) };
     regs.write32(0, val)
-}
-
-#[inline]
-fn set32(addr: usize, mask: u32) {
-    wr32(addr, rd32(addr) | mask);
 }
 
 fn delay(mut loops: usize) {
@@ -99,87 +67,75 @@ fn copy_firmware_to_imem() {
 /// still owns the display side: VLink, CRT timing, framebuffer, and scanout.
 pub fn bring_up_dp() -> bool {
     // Reset and clock the DP/DPMCU so instruction memory is accessible.
-    pac::SCU0
-        .RST_CTRL1()
-        .write_value(pac::scu0_ast2700_v1::RST_CTRL1(
-            SCU0_RST1_DP | SCU0_RST1_DPMCU,
-        ));
+    pac::SCU0.RST_CTRL1().write(|w| {
+        w.set_DP(true);
+        w.set_DPMCU(true);
+    });
     delay(10_000);
-    pac::SCU0
-        .CLKGATE1_CLR()
-        .write_value(pac::scu0_ast2700_v1::CLKGATE1(SCU0_CLKGATE1_DP));
+    pac::SCU0.CLKGATE1_CLR().write(|w| w.set_DP(true));
     delay(1_000);
-    pac::SCU0
-        .RST_CLR1()
-        .write_value(pac::scu0_ast2700_v1::RST_CTRL1(
-            SCU0_RST1_DP | SCU0_RST1_DPMCU,
-        ));
+    pac::SCU0.RST_CLR1().write(|w| {
+        w.set_DP(true);
+        w.set_DPMCU(true);
+    });
     delay(100);
 
-    if pac::DP.VERSION().read() == 0 {
+    if pac::DP.VERSION().read().VALUE() == 0 {
         return false;
     }
     pac::DP.HANDSHAKE().modify(|r| {
         r.set_HOST_READ_EDID(false);
         r.set_VIDEO_FMT_SRC(false);
     });
-    pac::DPMCU_DMEM.DISPLAY_FORMAT().write_value(0);
+    pac::DPMCU_DMEM.DISPLAY_FORMAT().write(|w| w.set_VALUE(0));
 
     // Open the AHB-slave IMEM window, copy the firmware, then close it. The core
-    // stays in reset — the PSP releases it.
-    let mut ctrl = MCU_CTRL_CONFIG
-        | MCU_CTRL_IMEM_CLK_OFF
-        | MCU_CTRL_IMEM_SHUT_DOWN
-        | MCU_CTRL_DMEM_CLK_OFF
-        | MCU_CTRL_DMEM_SHUT_DOWN
-        | MCU_CTRL_AHBS_SW_RST;
-    pac::DPMCU_REG
-        .CTRL()
-        .write_value(pac::dp_ast2700_v1::MCU_CTRL(ctrl));
-    ctrl &= !(MCU_CTRL_IMEM_SHUT_DOWN | MCU_CTRL_DMEM_SHUT_DOWN);
-    pac::DPMCU_REG
-        .CTRL()
-        .write_value(pac::dp_ast2700_v1::MCU_CTRL(ctrl));
-    ctrl &= !(MCU_CTRL_IMEM_CLK_OFF | MCU_CTRL_DMEM_CLK_OFF);
-    pac::DPMCU_REG
-        .CTRL()
-        .write_value(pac::dp_ast2700_v1::MCU_CTRL(ctrl));
-    ctrl |= MCU_CTRL_AHBS_IMEM_EN;
-    pac::DPMCU_REG
-        .CTRL()
-        .write_value(pac::dp_ast2700_v1::MCU_CTRL(ctrl));
+    // stays in reset, the PSP releases it.
+    let mut ctrl = DPMCU_REG_CTRL::default();
+    ctrl.set_CONFIG(true);
+    ctrl.set_IMEM_CLK_OFF(true);
+    ctrl.set_IMEM_SHUTDOWN(true);
+    ctrl.set_DMEM_CLK_OFF(true);
+    ctrl.set_DMEM_SHUTDOWN(true);
+    ctrl.set_AHBS_RESETN(true);
+    pac::DPMCU_REG.CTRL().write_value(ctrl);
+    ctrl.set_IMEM_SHUTDOWN(false);
+    ctrl.set_DMEM_SHUTDOWN(false);
+    pac::DPMCU_REG.CTRL().write_value(ctrl);
+    ctrl.set_IMEM_CLK_OFF(false);
+    ctrl.set_DMEM_CLK_OFF(false);
+    pac::DPMCU_REG.CTRL().write_value(ctrl);
+    ctrl.set_AHBS_IMEM_EN(true);
+    pac::DPMCU_REG.CTRL().write_value(ctrl);
     copy_firmware_to_imem();
-    ctrl &= !MCU_CTRL_AHBS_IMEM_EN;
-    pac::DPMCU_REG
-        .CTRL()
-        .write_value(pac::dp_ast2700_v1::MCU_CTRL(ctrl));
+    ctrl.set_AHBS_IMEM_EN(false);
+    pac::DPMCU_REG.CTRL().write_value(ctrl);
 
     // Release the DPMCU core (and its AHB master) so it starts executing the
     // firmware, then enable its interrupts.
-    ctrl |= MCU_CTRL_CORE_SW_RST | MCU_CTRL_AHBM_SW_RST;
-    pac::DPMCU_REG
-        .CTRL()
-        .write_value(pac::dp_ast2700_v1::MCU_CTRL(ctrl));
-    wr32(DPMCU_INT, MCU_INTR_CTRL_EN);
+    ctrl.set_CORE_RESETN(true);
+    ctrl.set_AHBM_RESETN(true);
+    pac::DPMCU_REG.CTRL().write_value(ctrl);
+    pac::DPMCU_REG.INTR_CTRL().write(|w| w.set_EN(0xff));
 
     // DP scratch handshake: hand control to the DPMCU firmware. Bits [11:9]=7
     // plus bit7|bit12, which turn P2A off; the
     // DPMCU firmware polls this to advance from the host-programmed state to
     // link training, and sets bit13 when trained.
-    for scratch in [SCU0_VGA0_SCRATCH1, SCU0_VGA1_SCRATCH1] {
-        let mut v = rd32(scratch);
-        v &= !(0x7 << 9);
-        v |= (0x7 << 9) | (1 << 7) | (1 << 12);
-        wr32(scratch, v);
+    for scratch in [pac::SCU0.VGA0_HANDSHAKE(0), pac::SCU0.VGA1_HANDSHAKE(0)] {
+        scratch.modify(|r| {
+            let v = r.VALUE() & !(0x7 << 9);
+            r.set_VALUE(v | (0x7 << 9) | (1 << 7) | (1 << 12));
+        });
     }
     true
 }
 
-/// Set the CRT clock source select (SCU0+0x288 bit 14).
+/// Select CRT1CLK as the source of the CRT display clock.
 ///
 /// Must be called BEFORE `scu::apply_ibex_default_register_policy()` because the
 /// policy locks this register. Programmed here so the PSP can still derive the
 /// display pixel clock after the lock.
 pub fn early_crt_clock_select() {
-    set32(SCU0_BASE + 0x288, 1 << 14);
+    pac::SCU0.CLOCK_SELECT3().modify(|r| r.set_CRT_SRC(true));
 }

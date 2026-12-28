@@ -25,10 +25,6 @@
 //! Secondary CA35 cores spin on `SCU0_CPU_SMP_EP1..3`.  These must be
 //! cleared before primary core release so secondaries don't jump to stale
 //! addresses, then populated by ATF via PSCI.
-//!
-//! ## Sources
-//!
-//! `board_prepare_for_boot()`.  Values re-expressed as Rust — no C code copied.
 
 use crate::pac;
 use aspeed_mmio::MmioBlock;
@@ -47,18 +43,6 @@ const CPU_SMP_EP0: usize = 0x780;
 const CPU_SMP_EP1: usize = 0x788;
 const CPU_SMP_EP2: usize = 0x790;
 const CPU_SMP_EP3: usize = 0x798;
-
-const MODRST1_CLR: usize = 0x204;
-const MODRST2_CLR: usize = 0x224;
-const CLKGATE_CLR: usize = 0x244;
-
-const RST_EMMC: u32 = 1 << 17;
-const RST_DP: u32 = 1 << 28;
-const RST_DP_MCU: u32 = 1 << 29;
-const RST2_VLINK: u32 = 1 << 12;
-const CLKGATE1_DAC: u32 = 1 << 17;
-const CLKGATE1_DP: u32 = 1 << 18;
-const CLKGATE1_EMMC: u32 = 1 << 27;
 
 // ── DRAM MPU ──────────────────────────────────────────────────────────────────
 
@@ -332,7 +316,12 @@ pub fn init_pci_e2m() {
     }
 
     let mut plda2 = unsafe { MmioBlock::new(PLDA2_BASE) };
-    scu0.PCI1_MISC70().write_value(0x0101_0101);
+    scu0.PCI1_MISC70().write(|w| {
+        w.set_DEV_EN(1);
+        w.set_MASTER_EN(1);
+        w.set_INTA_EN(1);
+        w.set_MSI_EN(1);
+    });
     plda2.write32(PLDA_PRESET0, 0x1260_0000);
     plda2.write32(PLDA_PRESET1, 0x0001_2600);
     plda2.modify32(PLDA_MSI_CAP, |v| (v & !0xFF) | 0x01);
@@ -343,7 +332,12 @@ pub fn init_pci_e2m() {
     scu0.RST_CLR2().write(|w| w.set_E2M1(true));
 
     let mut plda1 = unsafe { MmioBlock::new(PLDA1_BASE) };
-    scu0.PCI0_MISC70().write_value(0x0101_0101);
+    scu0.PCI0_MISC70().write(|w| {
+        w.set_DEV_EN(1);
+        w.set_MASTER_EN(1);
+        w.set_INTA_EN(1);
+        w.set_MSI_EN(1);
+    });
     plda1.write32(PLDA_PRESET0, 0x1260_0000);
     plda1.write32(PLDA_PRESET1, 0x0001_2600);
     plda1.modify32(PLDA_MSI_CAP, |v| (v & !0xFF) | 0x01);
@@ -382,10 +376,10 @@ pub fn init_ufs_axi_path() {
         core::hint::spin_loop();
     }
     ufs.HCLKDIV()
-        .write_value(pac::ufs_ast2700_v1::HCLKDIV(0x05FF_F00));
+        .write_value(pac::ufs_ast2700_v1::UFS_HCLKDIV(0x005F_FF00));
     ufs.AHIT()
-        .write_value(pac::ufs_ast2700_v1::AHIT(0x000D_0707));
-    ufs.HCE().write_value(pac::ufs_ast2700_v1::HCE(0));
+        .write_value(pac::ufs_ast2700_v1::UFS_AHIT(0x000D_0707));
+    ufs.HCE().write(|w| w.set_ENABLE(false));
     for _ in 0..1_000_000 {
         core::hint::spin_loop();
     }
@@ -404,21 +398,28 @@ pub fn init_ufs_axi_path() {
 pub fn release_display_and_storage() {
     log::info!("runtime fabric init start");
 
-    let mut scu = scu0();
+    let scu = pac::SCU0;
 
-    scu.write32(CLKGATE_CLR, CLKGATE1_DAC | CLKGATE1_DP | CLKGATE1_EMMC);
+    scu.CLKGATE1_CLR().write(|w| {
+        w.set_DAC(true);
+        w.set_DP(true);
+        w.set_EMMC(true);
+    });
     for _ in 0..2_000_000 {
         core::hint::spin_loop();
     }
-    scu.write32(MODRST1_CLR, RST_EMMC | RST_DP | RST_DP_MCU);
-    scu.write32(MODRST2_CLR, RST2_VLINK);
+    scu.RST_CLR1().write(|w| {
+        w.set_EMMC(true);
+        w.set_DP(true);
+        w.set_DPMCU(true);
+    });
+    scu.RST_CLR2().write(|w| w.set_VLINK(true));
 
     log::info!("runtime fabric init complete");
 }
 
 pub fn release_vlink_reset() {
-    let mut scu = scu0();
-    scu.write32(MODRST2_CLR, RST2_VLINK);
+    pac::SCU0.RST_CLR2().write(|w| w.set_VLINK(true));
     log::info!("VLINK reset released");
 }
 
